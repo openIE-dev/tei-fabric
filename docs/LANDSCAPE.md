@@ -32,8 +32,9 @@ Four pillars set it apart from everything else in the field:
 3. **Measured, not assumed.** Device ledgers flow back and re-price the cost
    surface, so estimates converge to hardware truth over time.
 4. **Substrate-spanning.** CPU/GPU, photonic, in-memory, stochastic, reversible,
-   neuromorphic — plus FPGA fabric and neuromorphic ASICs — under one model, not
-   just MCUs.
+   neuromorphic — plus a **native, vendor-free FPGA toolchain** (synth → place &
+   route → real bitstream → pure-Rust JTAG flash, no Vivado/Quartus) and
+   neuromorphic ASICs — under one model, not just MCUs.
 
 ---
 
@@ -66,7 +67,7 @@ flowchart TB
         direction LR
         WS["9 workspaces\nCODE·BOARD·BUILD·FLASH·CONSOLE·\nDATA·AI·FLEET·HUB\nweb/src/pages/studio.astro"]
         FORGE["Forge build service\nvalidate→splice→sandbox cargo→UF2/BIN\ncrates/tei-forge"]
-        CHIP["ofpga-chipdb registry\nidentity · color-coded pinouts · vendor-CAD 3D\n+ parts library (ecad.openie.dev / antmicro)"]
+        CHIP["ofpga-chipdb registry\nidentity · color-coded pinouts · vendor-CAD 3D\n+ Alchitry V2 boards & accessories (live)\n+ parts library (ecad.openie.dev / antmicro)"]
         MM["Ledger 'multimeter' console\ntrace · region→joules · dispatch overlay · twin"]
         WS --- FORGE
         WS --- CHIP
@@ -89,6 +90,18 @@ joules using literature/Table-tier substrate constants → the board (or a
 simulator) runs it and emits a measured `EventLedger` → that becomes a
 `CalibrationReport` → posted back, it re-prices the cost surface → the next
 dispatch is cheaper and more honest. *Measured, not assumed.*
+
+**Where FPGA sits in this (honest boundary):** the `ofpga-chipdb` registry is
+wired into BOARD today — identity, color-coded pinouts, 3D, **Alchitry V2 boards
+and their stackable accessories**, and the per-board energy source — and that
+shipped live (`studio.thermoedge.ai`). The *native vendor-free toolchain*
+(synth → place & route → real bitstream → pure-Rust JTAG flash) is real and ships
+today as the `openie-fpga` CLI; the iCE40 path is verified **through real
+bitstream generation** (Alchitry Cu V2, a 103 KB bitstream). What is **not** yet
+done: on-board flash + a first measured joule (bench-pending), the VU47P/F2 cloud
+path (design-in, needs a Vivado DCP), and surfacing FPGA build behind a web FLASH
+button. So FPGA is a registry capability in the suite *now* and a CLI toolchain
+*now*; the browser build/flash button for fabric is roadmap.
 
 ---
 
@@ -144,6 +157,7 @@ emerging, ✗ = not their game.
 | **Energy (joules) as the unit** | ✓ **core thesis** | ✗ | ✗ | ✗ | ✗ | ◐ rough power est | ◐ battery telemetry |
 | **AI-first authoring** | ✓ **four-tier router** | ✗ | ✗ | ✗ | ✗ | ◐ AutoML (not authoring) | ✗ |
 | Substrate span | ✓ CPU→photonic→neuromorphic→FPGA | ◐ MCU/FPGA via Renode | ◐ MCU families | ◐ MCU | ✗ ESP-only | ◐ MCU/NPU | ✗ MCU/SBC |
+| FPGA flow (native, vendor-free) | ✓ synth→PnR→bitstream→JTAG (iCE40 verified) | ◐ Renode sim / flows | ✗ | ✗ | ✗ | ✗ | ✗ |
 | Install footprint | ✓ **browser-only** | ✗ desktop | ✓ browser | ◐ IDE/CLI | ✓ browser | ◐ studio+CLI | ◐ SDK/agent |
 | Openness | ◐ open core | ✓ **fully open** | ◐ freemium | ◐ mixed | ✓ open | ✗ SaaS | ✗ SaaS |
 
@@ -162,6 +176,12 @@ That's the category we create: **energy-priced, AI-authored hardware design** �
 one suite that unifies code → build → flash → **measure (in joules)** → dispatch
 around a single energy ledger, with AI as the authoring surface and a closed
 calibration loop that turns assumptions into hardware-measured truth.
+
+And the substrate floor goes lower than any of them: **none of the incumbents
+touch FPGA fabric at all** (Antmicro only simulates it). We reach it with a
+*native, vendor-free* synth→PnR→bitstream→JTAG toolchain — no Vivado, no Quartus —
+and price the result in the same joules as everything else. Reconfigurable
+silicon is exactly where energy-first design pays off, and it's an open lane.
 
 **Antmicro is a complement, not a rival.** We already federate their open
 `hardware-components` parts index; Renode is a natural simulation *backend* behind
