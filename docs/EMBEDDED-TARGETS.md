@@ -41,6 +41,29 @@ The E-phases build against boards in hand, not boards on order.
 | **Coral Dev Board Mini** | MT8167S (4×A35) + **Edge TPU** (~2 TOPS/W), Mendel Linux | SD/fastboot (Linux-class) | teid path: Edge TPU J/inference rows via the delegate's accel_invocations |
 | **Raspberry Pi Zero 2 W** | BCM2710 4×A53 | **SD card, flat files on FAT (W2)** | E3 — the bare-metal image flagship (unchanged, in hand) |
 
+### FPGA bench — Alchitry V2 (owned), the `.bit/.fs` substrate tier
+
+For FPGA boards the program IS the bitstream and the *fabric* is the substrate
+(not firmware on a CPU). All in `ofpga_chipdb::boards` with verified pinouts from
+the `Alchitry-Labs-V2` source; flashed via the FT2232HQ JTAG (openFPGALoader,
+vendor-free for the load step).
+
+| Board (owned) | FPGA | Memory / link | Toolchain | Role |
+|---|---|---|---|---|
+| **Alchitry Au V2** | Artix-7 **XC7A35T**-2FTG256I (33,280 cells, 90 DSP, 1.8 Mb BRAM) | 256 MB DDR3L @ 800 Mb/s, 32 Mb cfg flash, FT2232HQ (JTAG+UART) | Vivado free / openXC7 (Project X-Ray) | the workhorse Artix-7 — openie-fpga has the XC7A35T device profile |
+| **Alchitry Pt V2** | Artix-7 **XC7A100T**-2FGG484I (101,440 cells, 240 DSP, 4.86 Mb BRAM) | + **4× GTP @ 6.25 Gb/s** (PCIe-2.0 capable, DF40 backside), 256 MB DDR3L | Vivado free | the high-speed / transceiver board (3× the Au) |
+| **Alchitry Cu V2** | Lattice **iCE40-HX8K** (7,680 LUTs) | USB-C config+power, USB-serial | **fully open** (yosys + nextpnr + IceStorm, no vendor tools) | the open-toolchain member — bitstream end-to-end without Vivado |
+
+**Accessories (Elements)** — `ofpga_chipdb::accessories`, stack via DF40:
+`Br V2` (breakout to 0.1"), `Io V2` (4× 7-seg + 5 buttons + 24 LEDs + 24 DIP
+switches — the demo I/O), `Hd V2` (2× micro-HDMI source/sink), `Ft V2` (FT600Q
+USB-3 FIFO, ~200 MB/s), `Ft+ V2` (FT601Q, ~400 MB/s). A Pt needs a Br/Fn/Sp
+pass-through to drive an Ft/Hd.
+
+> Convergence with openie-fpga: the Au's **XC7A35T is already a device profile**
+> there, and the openie-fpga bitstream backend + openFPGALoader = a real
+> vendor-free FPGA flash path **on owned silicon** (esp. the Cu V2, fully open).
+
 Bench gaps to note honestly: no RP2350 (Hazard3/mixed-arch demo waits or
 ships untested-on-hardware), no PPK2/bench energy meter confirmed —
 first measured-tier joules likely come from an INA228 breakout (~$10)
