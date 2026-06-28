@@ -1138,6 +1138,7 @@ async function boardLoad(id) {
            <div class="flex justify-between gap-2"><span class="text-brand-white">${e.name}</span>
            <span class="text-brand-gray/60 text-[10px] uppercase tracking-wider pt-0.5">${e.kind}</span></div>
            <p class="text-brand-gray text-[10px] leading-snug mt-0.5">${e.provides}</p>
+           ${(e.connector || e.compat) ? `<p class="text-brand-gray/70 text-[10px] leading-snug mt-1">${e.connector ? `<span class="text-brand-gray/50">${e.connector}</span>` : ''}${e.connector && e.compat ? ' · ' : ''}${e.compat || ''}</p>` : ''}
            ${e.url ? `<a href="${e.url}" target="_blank" rel="noopener" class="text-brand-amber text-[10px] hover:underline">product page ↗</a>` : ''}
          </div>`).join('');
     } else { accCard.classList.add('hidden'); acc.innerHTML = ''; }
