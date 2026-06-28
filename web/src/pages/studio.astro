@@ -140,6 +140,10 @@ publish(report)    -> fabric</pre>
               <p class="section-label mb-3">board</p>
               <div id="board-ident" class="text-[12px] text-brand-gray space-y-1.5"></div>
             </div>
+            <div id="board-accessories-card" class="glass-card p-5 hidden">
+              <p class="section-label mb-3">accessories — stackable elements</p>
+              <div id="board-accessories" class="text-[12px] text-brand-gray space-y-2.5"></div>
+            </div>
             <div class="glass-card p-5">
               <p class="section-label mb-3">3D &amp; datasheet</p>
               <div id="board-model" class="text-[12px] text-brand-gray space-y-2">
@@ -1123,6 +1127,21 @@ async function boardLoad(id) {
   ).join('')
     + (b.carrier_note ? `<p class="mt-2 text-brand-gray text-[10px] leading-snug border-l-2 border-brand-amber/40 pl-2">${b.carrier_note}</p>` : '')
     + (b.url ? `<a href="${b.url}" target="_blank" rel="noopener" class="block mt-2 text-brand-amber text-[11px] hover:underline">product page ↗</a>` : '');
+
+  // stackable Elements (e.g. Alchitry V2 Br/Io/Hd/Ft) for this board
+  const acc = $('board-accessories'), accCard = $('board-accessories-card');
+  if (acc && accCard) {
+    if (b.accessories && b.accessories.length) {
+      accCard.classList.remove('hidden');
+      acc.innerHTML = b.accessories.map(e =>
+        `<div class="border-l-2 border-brand-cyan/40 pl-2.5">
+           <div class="flex justify-between gap-2"><span class="text-brand-white">${e.name}</span>
+           <span class="text-brand-gray/60 text-[10px] uppercase tracking-wider pt-0.5">${e.kind}</span></div>
+           <p class="text-brand-gray text-[10px] leading-snug mt-0.5">${e.provides}</p>
+           ${e.url ? `<a href="${e.url}" target="_blank" rel="noopener" class="text-brand-amber text-[10px] hover:underline">product page ↗</a>` : ''}
+         </div>`).join('');
+    } else { accCard.classList.add('hidden'); acc.innerHTML = ''; }
+  }
 
   boardModel(id);
 

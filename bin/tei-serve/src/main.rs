@@ -311,6 +311,17 @@ async fn get_forge_board(
         "energy_how": tei_forge::ofpga_chipdb::boards::energy_source(board).label(),
         "carrier_note": tei_forge::ofpga_chipdb::boards::carrier_note(board),
         "pinout": pinout,
+        // Stackable expansion Elements (Alchitry V2 Br/Io/Hd/Ft/Ft+); [] for
+        // boards that have none.
+        "accessories": tei_forge::ofpga_chipdb::accessories::elements_for(&id)
+            .iter().map(|e| serde_json::json!({
+                "name": e.name,
+                "kind": format!("{:?}", e.kind),
+                "provides": e.provides,
+                "connector": e.connector,
+                "compat": e.compat,
+                "url": e.url,
+            })).collect::<Vec<_>>(),
     })))
 }
 
