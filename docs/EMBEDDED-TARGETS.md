@@ -45,8 +45,9 @@ The E-phases build against boards in hand, not boards on order.
 
 For FPGA boards the program IS the bitstream and the *fabric* is the substrate
 (not firmware on a CPU). All in `ofpga_chipdb::boards` with verified pinouts from
-the `Alchitry-Labs-V2` source; flashed via the FT2232HQ JTAG (openFPGALoader,
-vendor-free for the load step).
+the `Alchitry-Labs-V2` source; flashed via the FT2232HQ JTAG by openie-fpga's
+**pure-Rust** loader (`ofpga flash --board …`, jtag.rs — no openFPGALoader, no
+vendor tool), auto-detecting Cu (iCE40) vs Au (Artix-7) by FTDI product string.
 
 | Board (owned) | FPGA | Memory / link | Toolchain | Role |
 |---|---|---|---|---|
@@ -60,9 +61,13 @@ switches — the demo I/O), `Hd V2` (2× micro-HDMI source/sink), `Ft V2` (FT600
 USB-3 FIFO, ~200 MB/s), `Ft+ V2` (FT601Q, ~400 MB/s). A Pt needs a Br/Fn/Sp
 pass-through to drive an Ft/Hd.
 
-> Convergence with openie-fpga: the Au's **XC7A35T is already a device profile**
-> there, and the openie-fpga bitstream backend + openFPGALoader = a real
-> vendor-free FPGA flash path **on owned silicon** (esp. the Cu V2, fully open).
+> **Convergence with openie-fpga — verified (2026-06-28):** the Cu V2 native flow
+> runs end-to-end, zero vendor tools. `ofpga build examples/hdc_cleanup_cuv2.fpga
+> --target ice40-hx8k` → synth → native place&route (iCE40-HX8K chipdb, 7,248
+> BELs) → a real **103,873-byte iCE40 bitstream** (the HX8K config size), then
+> `ofpga flash --board alchitry-cu-v2` over the pure-Rust JTAG loader. The Au's
+> XC7A35T is likewise a native device profile (prjxray segbits). **On-board flash
+> + the first *measured* joule are bench-pending** (board on a USB host + a shunt).
 
 Bench gaps to note honestly: no RP2350 (Hazard3/mixed-arch demo waits or
 ships untested-on-hardware), no PPK2/bench energy meter confirmed —
