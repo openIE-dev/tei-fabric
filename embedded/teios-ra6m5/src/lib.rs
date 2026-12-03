@@ -111,6 +111,109 @@ pub fn write_report_line<W: Write>(
 }
 
 pub use teios_core::{write_check_line, write_dispatch_line};
+pub use teios_core::corridor::{CellTelemetry, CorridorVerdict, SubstrateSpec};
+
+/// Die-accurate Uniwireless substrate table for Portenta C33 (`RA6M5` M33 + `CRCA`).
+pub const SUBSTRATE_SPECS: &[SubstrateSpec] = &[
+    SubstrateSpec {
+        substrate: SUBSTRATE_M33,
+        time_per_step_s: 0.0033,
+        wake_j: 3.0e-5,
+        wake_s: 0.0005,
+        standing_w: 0.042,
+        memory_free_bytes: 393_216,
+    },
+    SubstrateSpec {
+        substrate: SUBSTRATE_CRC_HW,
+        time_per_step_s: 0.0004,
+        wake_j: 0.0,
+        wake_s: 0.0,
+        standing_w: 0.002,
+        memory_free_bytes: 393_216,
+    },
+];
+
+/// Evaluate Uniwireless `Equinox` + `Lyapunov` pricing, 3-way radio egress
+/// (`ESP32-C3` BLE/Wi-Fi, `LoRa` 915 MHz, `TX62-W` LTE Cat.M1), and `place_step`
+/// on the Portenta C33 cell.
+pub fn evaluate_corridor<const N: usize>(
+    table: &CostTable<N>,
+    primitive_id: u32,
+    tel: &CellTelemetry,
+) -> Option<CorridorVerdict> {
+    use corridor_core::placement::StepSpec;
+    use corridor_core::score::{Cost, Kind};
+    use teios_core::corridor::{evaluate_board_corridor, radio_link_report};
+
+    // Index 0: On-module ESP32-C3 BLE 5.0 / short-hop 2.4 GHz link
+    let esp32c3_ble = radio_link_report(
+        4.2e-8,
+        3.5e-8,
+        0.0012,
+        0.0008,
+        0.004,
+        1_000_000.0,
+        0.009,
+        0.180,
+        0.0,
+        244,
+        tel.now_s,
+        tel.valid_s,
+    );
+    // Index 1: Sub-GHz LoRa SF9 915 MHz mesh relay
+    let lora_sf9 = radio_link_report(
+        1.8e-5,
+        4.0e-6,
+        0.0020,
+        0.0050,
+        0.010,
+        5_400.0,
+        0.080,
+        0.396,
+        0.0,
+        222,
+        tel.now_s,
+        tel.valid_s,
+    );
+    // Index 2: Paired Portenta Cat.M1 / NB-IoT Shield (`Thales Cinterion TX62-W`)
+    let tx62w_catm1 = radio_link_report(
+        4.5e-6,
+        2.0e-6,
+        0.0150,
+        0.1200,
+        0.180,
+        375_000.0,
+        0.045,
+        0.760,
+        1.0e-7,
+        1_500,
+        tel.now_s,
+        tel.valid_s,
+    );
+    let links = [
+        Cost::hop(&esp32c3_ble, 1.0, 1.0),
+        Cost::hop(&lora_sf9, 1.0, 1.0),
+        Cost::hop(&tx62w_catm1, 1.0, 1.0),
+    ];
+    let step = StepSpec {
+        worth: 0.50,
+        steps: 1.0,
+        input_bits: 0.0,
+        result_bits: 104.0,
+        rebuild_bits: 512.0,
+        rebuild_steps: 1.0,
+        memory_needed_bytes: 65_536,
+        deadline_left_s: Some(0.250),
+        kind: Kind::Urgent,
+        m0: 1.0e-4,
+    };
+    evaluate_board_corridor(table, SUBSTRATE_SPECS, primitive_id, tel, &step, &links, None)
+}
+
+/// Emit `{"type":"corridor",...}` stamped with `portenta-c33`.
+pub fn write_corridor_line<W: Write>(w: &mut W, v: &CorridorVerdict) -> fmt::Result {
+    teios_core::corridor::write_corridor_line(w, &BOARD, v)
+}
 
 #[cfg(test)]
 mod tests {
@@ -148,5 +251,31 @@ mod tests {
         assert_eq!(v["type"], "boot");
         assert_eq!(v["board_id"], BOARD_ID);
         assert_eq!(v["cyccnt"], true);
+    }
+
+    #[test]
+    fn corridor_line_prices_c33_crca_and_three_egress_radios() {
+        let t = shipped_cost_table();
+        let tel = CellTelemetry {
+            stored_j: 210.0,
+            full_j: 500.0,
+            harvest_w: 0.018,
+            temp_c: 29.5,
+            queue_len: 1,
+            measured_power: false,
+            now_s: 4.0,
+            valid_s: 60.0,
+            samples: 1,
+            relaying: true,
+        };
+        let verdict = evaluate_corridor(&t, PRIMITIVE_HASH, &tel).expect("verdict");
+        assert_eq!(verdict.chosen_substrate, SUBSTRATE_CRC_HW);
+        assert_eq!(verdict.best_link_idx, Some(0));
+        let mut line = String::new();
+        write_corridor_line(&mut line, &verdict).unwrap();
+        let v: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(v["type"], "corridor");
+        assert_eq!(v["board_id"], BOARD_ID);
+        assert_eq!(v["chosen"], SUBSTRATE_CRC_HW);
     }
 }

@@ -131,6 +131,100 @@ pub fn write_report_line<W: Write>(
 }
 
 pub use teios_core::{write_check_line, write_dispatch_line};
+pub use teios_core::corridor::{CellTelemetry, CorridorVerdict, SubstrateSpec};
+
+/// Die-accurate Uniwireless substrate table for STM32H747 (`M7` + `M4` + `CRC`).
+pub const SUBSTRATE_SPECS: &[SubstrateSpec] = &[
+    SubstrateSpec {
+        substrate: SUBSTRATE_M7,
+        time_per_step_s: 0.0014,
+        wake_j: 8.0e-5,
+        wake_s: 0.0008,
+        standing_w: 0.145,
+        memory_free_bytes: 524_288,
+    },
+    SubstrateSpec {
+        substrate: SUBSTRATE_M4,
+        time_per_step_s: 0.0028,
+        wake_j: 4.0e-5,
+        wake_s: 0.0005,
+        standing_w: 0.055,
+        memory_free_bytes: 294_912,
+    },
+    SubstrateSpec {
+        substrate: SUBSTRATE_CRC_HW,
+        time_per_step_s: 0.0003,
+        wake_j: 0.0,
+        wake_s: 0.0,
+        standing_w: 0.003,
+        memory_free_bytes: 524_288,
+    },
+];
+
+/// Evaluate Uniwireless `Equinox` + `Lyapunov` pricing, Murata 1DX Wi-Fi/BLE vs
+/// `TX62-W` LTE Cat.M1/NB-IoT egress, and `place_step` on the STM32H747 cell.
+pub fn evaluate_corridor<const N: usize>(
+    table: &CostTable<N>,
+    primitive_id: u32,
+    tel: &CellTelemetry,
+) -> Option<CorridorVerdict> {
+    use corridor_core::placement::StepSpec;
+    use corridor_core::score::{Cost, Kind};
+    use teios_core::corridor::{evaluate_board_corridor, radio_link_report};
+
+    // Index 0: Murata 1DX (CYW4343W) 2.4 GHz Wi-Fi / BLE 5.1 short-haul
+    let murata_1dx = radio_link_report(
+        2.5e-8,
+        1.8e-8,
+        0.008,
+        0.015,
+        0.012,
+        12_000_000.0,
+        0.006,
+        0.320,
+        0.0,
+        1_500,
+        tel.now_s,
+        tel.valid_s,
+    );
+    // Index 1: Portenta Cat.M1 / NB-IoT GNSS Shield (`Thales Cinterion TX62-W`)
+    let tx62w_catm1 = radio_link_report(
+        4.5e-6,
+        2.0e-6,
+        0.015,
+        0.120,
+        0.180,
+        375_000.0,
+        0.045,
+        0.760,
+        1.0e-7,
+        1_500,
+        tel.now_s,
+        tel.valid_s,
+    );
+    let links = [
+        Cost::hop(&murata_1dx, 1.0, 1.0),
+        Cost::hop(&tx62w_catm1, 1.0, 1.0),
+    ];
+    let step = StepSpec {
+        worth: 0.65,
+        steps: 1.0,
+        input_bits: 0.0,
+        result_bits: 104.0,
+        rebuild_bits: 512.0,
+        rebuild_steps: 1.0,
+        memory_needed_bytes: 65_536,
+        deadline_left_s: Some(0.200),
+        kind: Kind::Urgent,
+        m0: 1.0e-4,
+    };
+    evaluate_board_corridor(table, SUBSTRATE_SPECS, primitive_id, tel, &step, &links, None)
+}
+
+/// Emit `{"type":"corridor",...}` stamped with `portenta-h7` / `portenta-h7-lite`.
+pub fn write_corridor_line<W: Write>(w: &mut W, v: &CorridorVerdict) -> fmt::Result {
+    teios_core::corridor::write_corridor_line(w, &BOARD, v)
+}
 
 #[cfg(test)]
 mod tests {
@@ -168,5 +262,31 @@ mod tests {
         assert_eq!(v["type"], "boot");
         assert_eq!(v["board_id"], BOARD_ID);
         assert_eq!(v["cyccnt"], true);
+    }
+
+    #[test]
+    fn corridor_line_prices_h747_substrates_and_catm1_egress() {
+        let t = shipped_cost_table();
+        let tel = CellTelemetry {
+            stored_j: 480.0,
+            full_j: 800.0,
+            harvest_w: 0.035,
+            temp_c: 34.0,
+            queue_len: 0,
+            measured_power: false,
+            now_s: 5.0,
+            valid_s: 60.0,
+            samples: 1,
+            relaying: true,
+        };
+        let verdict = evaluate_corridor(&t, PRIMITIVE_HASH, &tel).expect("verdict");
+        assert_eq!(verdict.chosen_substrate, SUBSTRATE_CRC_HW);
+        assert_eq!(verdict.best_link_idx, Some(0));
+        let mut line = String::new();
+        write_corridor_line(&mut line, &verdict).unwrap();
+        let v: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(v["type"], "corridor");
+        assert_eq!(v["board_id"], BOARD_ID);
+        assert_eq!(v["chosen"], SUBSTRATE_CRC_HW);
     }
 }

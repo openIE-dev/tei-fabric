@@ -17,6 +17,7 @@ pub fn app(tei: &mut Tei) -> Result<(), TeiError> {
     // then publishes the calibrated prices home.
     tei.run(PRIMITIVE_HASH)?;
     tei.publish(PRIMITIVE_HASH)?;
+    tei.publish_corridor(PRIMITIVE_HASH)?;
     tei.sleep_ms(1000);
     Ok(())
 }

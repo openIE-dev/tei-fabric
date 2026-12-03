@@ -38,8 +38,9 @@ use panic_halt as _;
 use tei_ledger::{EnergyMeter, EventLedger};
 use tei_rt::{Runtime, Substrate};
 use teios_nrf52832::{
-    BUF_LEN, COST_CAPACITY, PRIMITIVE_HASH, SUBSTRATE_M4, crc32_software, shipped_cost_table,
-    write_boot_line, write_check_line, write_dispatch_line, write_ledger_line, write_report_line,
+    BUF_LEN, COST_CAPACITY, CellTelemetry, PRIMITIVE_HASH, SUBSTRATE_M4, crc32_software,
+    evaluate_corridor, shipped_cost_table, write_boot_line, write_check_line, write_corridor_line,
+    write_dispatch_line, write_ledger_line, write_report_line,
 };
 
 /// The Nicla nRF52832's only runnable substrate: software CRC32 on the M4
@@ -193,6 +194,28 @@ pub mod tei {
             self.line.clear();
             write_dispatch_line(&mut self.line, self.rt.costs(), primitive).ok();
             send_line(self.uart, &self.line).await
+        }
+
+        /// Emit a Uniwireless `corridor` self-pricing + BLE 5.0 egress verdict.
+        pub async fn publish_corridor(&mut self, primitive: u32) -> Result<(), TeiError> {
+            let tel = CellTelemetry {
+                stored_j: 96.0,
+                full_j: 120.0,
+                harvest_w: 0.0025,
+                temp_c: 28.0,
+                queue_len: 0,
+                measured_power: self.meter.is_some(),
+                now_s: Instant::now().as_millis() as f64 * 1e-3,
+                valid_s: 30.0,
+                samples: 1,
+                relaying: false,
+            };
+            if let Some(v) = evaluate_corridor(self.rt.costs(), primitive, &tel) {
+                self.line.clear();
+                write_corridor_line(&mut self.line, &v).ok();
+                send_line(self.uart, &self.line).await?;
+            }
+            Ok(())
         }
 
         #[allow(dead_code)]

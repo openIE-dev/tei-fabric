@@ -122,6 +122,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "corridor-core"
+version = "0.0.1"
+
+[[package]]
 name = "cortex-m"
 version = "0.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -996,6 +1000,7 @@ dependencies = [
 name = "teios-core"
 version = "0.1.0"
 dependencies = [
+ "corridor-core",
  "tei-ledger",
 ]
 
@@ -1003,6 +1008,7 @@ dependencies = [
 name = "teios-h747"
 version = "0.1.0"
 dependencies = [
+ "corridor-core",
  "cortex-m",
  "cortex-m-rt",
  "embassy-executor",

@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "corridor-core"
+version = "0.0.1"
+
+[[package]]
 name = "itoa"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -97,6 +101,7 @@ dependencies = [
 name = "teios-core"
 version = "0.1.0"
 dependencies = [
+ "corridor-core",
  "serde_json",
  "tei-ledger",
 ]

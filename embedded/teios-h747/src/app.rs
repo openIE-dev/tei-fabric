@@ -19,6 +19,7 @@ pub async fn app(tei: &mut Tei<'_>) -> Result<(), TeiError> {
     // publish the calibrated prices home (Studio relays to HUB/FLEET).
     tei.run(PRIMITIVE_HASH).await?;
     tei.publish(PRIMITIVE_HASH).await?;
+    tei.publish_corridor(PRIMITIVE_HASH).await?;
     tei.sleep_ms(1000).await;
     Ok(())
 }

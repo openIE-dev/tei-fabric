@@ -16,6 +16,7 @@ path = "src/lib.rs"
 [dependencies]
 tei-ledger = { path = "../../crates/embedded/tei-ledger", features = ["serde"] }
 teios-core = { path = "../teios-core" }
+corridor-core = { path = "../../../corridor-sequoia/corridor-sim/core", default-features = false }
 
 # Embedded-only deps (built only for the ARM target; host `cargo test`
 # of the lib never pulls the embassy stack).

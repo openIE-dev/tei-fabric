@@ -20,6 +20,10 @@ description = "teiOS E1 shared core: CRC32 Hash primitive, deterministic workloa
 # the wire format is produced by this crate's hand-rolled JSON writer and
 # locked to tei-ledger's serde shape by host tests.
 tei-ledger = { path = "../../crates/embedded/tei-ledger" }
+# Uniwireless Draft 0 protocol core (pure #![no_std], zero heap allocation):
+# Equinox (arXiv:2604.19958v1) + Lyapunov (arXiv:1012.1945) self-pricing,
+# hop scoring, and single-system-image placement / rebuild-state migration.
+corridor-core = { path = "../../../corridor-sequoia/corridor-sim/core", default-features = false }
 
 [dev-dependencies]
 tei-ledger = { path = "../../crates/embedded/tei-ledger", features = ["serde"] }

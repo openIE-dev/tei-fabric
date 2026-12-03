@@ -137,6 +137,74 @@ pub fn write_report_line<W: Write>(
 }
 
 pub use teios_core::{write_check_line, write_dispatch_line};
+pub use teios_core::corridor::{CellTelemetry, CorridorVerdict, SubstrateSpec};
+
+/// Die-accurate Uniwireless substrate table for Nicla Voice (`nRF52832` + `NDP120`).
+pub const SUBSTRATE_SPECS: &[SubstrateSpec] = &[
+    SubstrateSpec {
+        substrate: SUBSTRATE_M4,
+        time_per_step_s: 0.0094,
+        wake_j: 4.5e-5,
+        wake_s: 0.0012,
+        standing_w: 0.0112,
+        memory_free_bytes: 32_768,
+    },
+    SubstrateSpec {
+        substrate: SUBSTRATE_ACCEL,
+        time_per_step_s: 0.0035,
+        wake_j: 0.0,
+        wake_s: 0.0,
+        standing_w: 0.00085,
+        memory_free_bytes: 49_152,
+    },
+];
+
+/// Evaluate Uniwireless `Equinox` + `Lyapunov` pricing, BLE 5.0 2M link scoring,
+/// and local/wake substrate placement on the Nicla Voice cell.
+pub fn evaluate_corridor<const N: usize>(
+    table: &CostTable<N>,
+    primitive_id: u32,
+    tel: &CellTelemetry,
+) -> Option<CorridorVerdict> {
+    use corridor_core::placement::StepSpec;
+    use corridor_core::score::{Cost, Kind};
+    use teios_core::corridor::{evaluate_board_corridor, radio_link_report};
+
+    // On-die nRF52832 2.4 GHz BLE 5.0 2M PHY egress (`0 dBm`, ~6 mA TX @ 3.0 V).
+    let ble_2m = radio_link_report(
+        9.0e-9,
+        8.1e-9,
+        1.5e-5,
+        2.5e-5,
+        0.0015,
+        2_000_000.0,
+        0.0075,
+        0.018,
+        0.0,
+        244,
+        tel.now_s,
+        tel.valid_s,
+    );
+    let links = [Cost::hop(&ble_2m, 1.0, 1.0)];
+    let step = StepSpec {
+        worth: 0.25,
+        steps: 1.0,
+        input_bits: 0.0,
+        result_bits: 104.0,
+        rebuild_bits: 256.0,
+        rebuild_steps: 1.0,
+        memory_needed_bytes: 16_384,
+        deadline_left_s: Some(0.050),
+        kind: Kind::Urgent,
+        m0: 1.0e-4,
+    };
+    evaluate_board_corridor(table, SUBSTRATE_SPECS, primitive_id, tel, &step, &links, None)
+}
+
+/// Emit `{"type":"corridor",...}` stamped with `nicla-voice` / `nicla-sense`.
+pub fn write_corridor_line<W: Write>(w: &mut W, v: &CorridorVerdict) -> fmt::Result {
+    teios_core::corridor::write_corridor_line(w, &BOARD, v)
+}
 
 #[cfg(test)]
 mod tests {
@@ -176,5 +244,31 @@ mod tests {
         assert_eq!(v["type"], "boot");
         assert_eq!(v["board_id"], BOARD_ID);
         assert_eq!(v["cyccnt"], true);
+    }
+
+    #[test]
+    fn corridor_line_prices_nicla_sleep_substrate_and_ble_egress() {
+        let t = shipped_cost_table();
+        let tel = CellTelemetry {
+            stored_j: 45.0,
+            full_j: 120.0,
+            harvest_w: 0.002,
+            temp_c: 27.5,
+            queue_len: 0,
+            measured_power: false,
+            now_s: 1.0,
+            valid_s: 30.0,
+            samples: 1,
+            relaying: false,
+        };
+        let verdict = evaluate_corridor(&t, PRIMITIVE_HASH, &tel).expect("verdict");
+        assert_eq!(verdict.chosen_substrate, SUBSTRATE_ACCEL);
+        assert_eq!(verdict.best_link_idx, Some(0));
+        let mut line = String::new();
+        write_corridor_line(&mut line, &verdict).unwrap();
+        let v: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(v["type"], "corridor");
+        assert_eq!(v["board_id"], BOARD_ID);
+        assert_eq!(v["chosen"], SUBSTRATE_ACCEL);
     }
 }

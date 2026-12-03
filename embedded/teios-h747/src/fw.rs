@@ -47,9 +47,10 @@ use static_cell::StaticCell;
 use tei_ledger::{EnergyMeter, EventLedger};
 use tei_rt::{Runtime, Substrate};
 use teios_h747::{
-    BOARD_ID, BUF_LEN, COST_CAPACITY, PRIMITIVE_HASH, SUBSTRATE_CRC_HW, SUBSTRATE_M7,
-    crc32_software, fill_pattern, shipped_cost_table, write_boot_line, write_check_line,
-    write_dispatch_line, write_ledger_line, write_report_line,
+    BOARD_ID, BUF_LEN, COST_CAPACITY, CellTelemetry, PRIMITIVE_HASH, SUBSTRATE_CRC_HW,
+    SUBSTRATE_M7, crc32_software, evaluate_corridor, fill_pattern, shipped_cost_table,
+    write_boot_line, write_check_line, write_corridor_line, write_dispatch_line, write_ledger_line,
+    write_report_line,
 };
 
 /// The H7's substrates for the hash primitive: M7 software CRC32 and the
@@ -215,6 +216,28 @@ pub mod tei {
             self.line.clear();
             write_dispatch_line(&mut self.line, self.rt.costs(), primitive).ok();
             send_line(self.class, &self.line).await
+        }
+
+        /// Emit a Uniwireless `corridor` self-pricing + 1DX/Cat.M1 egress verdict.
+        pub async fn publish_corridor(&mut self, primitive: u32) -> Result<(), TeiError> {
+            let tel = CellTelemetry {
+                stored_j: 560.0,
+                full_j: 800.0,
+                harvest_w: 0.035,
+                temp_c: 33.0,
+                queue_len: 0,
+                measured_power: self.meter.is_some(),
+                now_s: Instant::now().as_millis() as f64 * 1e-3,
+                valid_s: 60.0,
+                samples: 1,
+                relaying: true,
+            };
+            if let Some(v) = evaluate_corridor(self.rt.costs(), primitive, &tel) {
+                self.line.clear();
+                write_corridor_line(&mut self.line, &v).ok();
+                send_line(self.class, &self.line).await?;
+            }
+            Ok(())
         }
 
         /// The workload buffer the substrates hash — apps may read it.

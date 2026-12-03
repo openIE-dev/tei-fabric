@@ -24,6 +24,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
 
 [[package]]
+name = "corridor-core"
+version = "0.0.1"
+
+[[package]]
 name = "cortex-m"
 version = "0.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -277,6 +281,7 @@ dependencies = [
 name = "teios-core"
 version = "0.1.0"
 dependencies = [
+ "corridor-core",
  "tei-ledger",
 ]
 
@@ -284,6 +289,7 @@ dependencies = [
 name = "teios-ra6m5"
 version = "0.1.0"
 dependencies = [
+ "corridor-core",
  "cortex-m",
  "cortex-m-rt",
  "cortex-m-semihosting",

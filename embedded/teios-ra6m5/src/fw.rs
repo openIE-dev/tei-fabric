@@ -37,12 +37,12 @@ use panic_halt as _;
 use ra6m5_pac::crc::{Crcdor, CrcdirBy, crccr0::{Gps, Lms}};
 use ra6m5_pac::mstp::mstpcrc::Mstpc1;
 use ra6m5_pac::{self as pac, NoBitfieldReg};
-use tei_ledger::{EnergyMeter, EventLedger};
+use tei_ledger::{CycleSource, EnergyMeter, EventLedger};
 use tei_rt::{Runtime, Substrate};
 use teios_ra6m5::{
-    BUF_LEN, COST_CAPACITY, PRIMITIVE_HASH, SUBSTRATE_CRC_HW, SUBSTRATE_M33, crc32_software,
-    shipped_cost_table, write_boot_line, write_check_line, write_dispatch_line, write_ledger_line,
-    write_report_line,
+    BUF_LEN, COST_CAPACITY, CellTelemetry, PRIMITIVE_HASH, SUBSTRATE_CRC_HW, SUBSTRATE_M33,
+    crc32_software, evaluate_corridor, shipped_cost_table, write_boot_line, write_check_line,
+    write_corridor_line, write_dispatch_line, write_ledger_line, write_report_line,
 };
 
 /// The Portenta C33's substrates: M33 software CRC32 and the RA6M5 CRCA
@@ -219,6 +219,28 @@ pub mod tei {
             self.line.clear();
             write_dispatch_line(&mut self.line, self.rt.costs(), primitive).ok();
             self.send()
+        }
+
+        /// Emit a Uniwireless `corridor` self-pricing + 3-radio egress verdict.
+        pub fn publish_corridor(&mut self, primitive: u32) -> Result<(), TeiError> {
+            let tel = CellTelemetry {
+                stored_j: 325.0,
+                full_j: 500.0,
+                harvest_w: 0.018,
+                temp_c: 29.5,
+                queue_len: 0,
+                measured_power: self.meter.is_some(),
+                now_s: (self.cycles.now() as f64) * 5.0e-9,
+                valid_s: 60.0,
+                samples: 1,
+                relaying: true,
+            };
+            if let Some(v) = evaluate_corridor(self.rt.costs(), primitive, &tel) {
+                self.line.clear();
+                write_corridor_line(&mut self.line, &v).ok();
+                self.send()?;
+            }
+            Ok(())
         }
 
         #[allow(dead_code)]

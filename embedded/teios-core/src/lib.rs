@@ -38,6 +38,8 @@
 
 #![cfg_attr(not(test), no_std)]
 
+pub mod corridor;
+
 use core::fmt::{self, Write};
 
 use tei_ledger::{CostTable, EventLedger, JoulesSource};
