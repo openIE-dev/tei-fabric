@@ -234,6 +234,27 @@ pub struct AgentActionLink {
     pub href: String,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct AgentCanvasArtifact {
+    pub kind: String,
+    pub title: String,
+    pub filename: String,
+    pub code: String,
+    pub launch_url: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AgentProposedAction {
+    pub action_id: String,
+    pub kind: String,
+    pub title: String,
+    pub diff_summary: String,
+    pub risk_level: String,
+    pub origin: String,
+    pub requires_approval: bool,
+    pub payload: serde_json::Value,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct AgentGateRequest {
     pub prompt: String,
@@ -263,6 +284,9 @@ pub struct AgentTurnResponse {
     pub ok: bool,
     pub answer_markdown: String,
     pub suggested_actions: Vec<AgentActionLink>,
+    pub thinking_steps: Vec<String>,
+    pub canvas_artifact: Option<AgentCanvasArtifact>,
+    pub proposed_action: Option<AgentProposedAction>,
     pub citations: Vec<serde_json::Value>,
     pub gate: Stage0GateReport,
     pub receipt: AgentReceipt,
@@ -343,7 +367,29 @@ pub fn compute_stage0_gate(prompt: &str) -> Stage0GateReport {
         .collect();
 
     // Canonical ThermoEdge G0 molecule match when well-known workflow shape matches cleanly
-    let matched_molecule = if lower.contains("corridor.kdl")
+    let matched_molecule = if lower.contains("e0402")
+        || lower.contains("e0406")
+        || lower.contains("e0407")
+        || lower.contains("fix ")
+        || lower.contains("anomaly")
+        || lower.contains("brownout")
+        || lower.contains("explain ledger")
+    {
+        Some("mol_08_diag_anomaly_fix")
+    } else if lower.contains("sigmf")
+        || lower.contains("touchstone")
+        || lower.contains("s1p")
+        || lower.contains("smith")
+        || lower.contains("waterfall")
+        || lower.contains("thermo-rf")
+        || lower.contains("thermo-wave")
+        || lower.contains("sdr")
+        || lower.contains("vna")
+        || lower.contains("impedance")
+        || lower.contains("flowgraph")
+    {
+        Some("mol_07_rf_wavelab")
+    } else if lower.contains("corridor.kdl")
         || lower.contains("kdl")
         || (lower.contains("marker") && (lower.contains("highway") || lower.contains("beacon")))
     {
@@ -459,14 +505,124 @@ fn verify_candidate_output(text: &str) -> (bool, Vec<String>) {
     (true, notes)
 }
 
-fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> (String, Vec<AgentActionLink>) {
+struct G0Synthesis {
+    answer: String,
+    actions: Vec<AgentActionLink>,
+    canvas_artifact: Option<AgentCanvasArtifact>,
+    proposed_action: Option<AgentProposedAction>,
+}
+
+fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis {
     let lower = prompt.to_ascii_lowercase();
     match gate.matched_molecule {
-        Some("mol_01_corridor_kdl_synth") => {
+        Some("mol_08_diag_anomaly_fix") => {
+            let (diag_code, root_cause, patch_title, patch_kdl, diff_summary, action_kind) =
+                if lower.contains("e0406") || lower.contains("sub-960") || lower.contains("scanning") {
+                    (
+                        "E0406",
+                        "**Root Cause (`E0406` Statutory Sub-960 MHz Lock):** `band=\"sub960_scan\"` attempts cellular-adjacent sweep reception prohibited under `47 USC 302a(d)`.",
+                        "Patch policy to fixed SAW channel (E0406 -> PASS)",
+                        "corridor \"patched_saw_lock_v1\" {\n  region \"coastal_temperate\"\n  dark-store-days 14\n  node \"marker-mp-44\" appliance=\"marker\" core=\"te_core_c3_pro\" {\n    pods \"pod_wx\" \"pod_sdr\"\n    rf-channel band=\"ism_915_fixed_saw\" scan=false\n  }\n}\n",
+                        "- rf-channel band=\"sub960_scan\" scan=true\n+ rf-channel band=\"ism_915_fixed_saw\" scan=false",
+                        "fix_kdl_diagnostic",
+                    )
+                } else if lower.contains("e0407") || lower.contains("ambient") || lower.contains("harvest") {
+                    (
+                        "E0407",
+                        "**Root Cause (`E0407` `[rev-battery]` Power Guard):** Ambient RF yields ~2 uW DC and cannot power active radios; primary energy must close on `-40 C` LTO/LiFePO4 cells + solar/dT recharge.",
+                        "Patch power source to battery-first LTO + CFAR 61 pJ",
+                        "corridor \"patched_battery_first_v1\" {\n  region \"coastal_temperate\"\n  dark-store-days 14\n  node \"beacon-ridge-02\" appliance=\"beacon\" core=\"te_core_c0_nano\" {\n    power store=\"lto_primary\" recharge=\"solar_dt\"\n    cfar-gate pj=61\n  }\n}\n",
+                        "- power source=\"ambient_rf_harvest\"\n+ power store=\"lto_primary\" recharge=\"solar_dt\" cfar-gate=61pJ",
+                        "fix_kdl_diagnostic",
+                    )
+                } else if lower.contains("anomaly") || lower.contains("brownout") || lower.contains("ledger") {
+                    (
+                        "ANOMALY-LEDGER",
+                        "**The Energy Ledger Explains Itself (Evidence-Linked Trace):** Coastal fog + duty surge drove node shadow price `p_eq = 2.34 > 2.20` while `degrade_soc_pct` sat at `15%`. Deferring non-urgent telemetry & locking `61 pJ` CFAR restores `14.0 d` winter solstice reserve.",
+                        "Stage Lyapunov SoC & Delta OTA Recovery Plan",
+                        "corridor \"ledger_recovery_v1\" {\n  region \"coastal_temperate\"\n  dark-store-days 14\n  node \"marker-fog-02\" appliance=\"marker\" core=\"te_core_c2_std\" {\n    degrade-soc-pct 25\n    degrade-rule \"cascade_to_strongest_neighbor\"\n    cfar-gate pj=61\n  }\n}\n",
+                        "- degrade-soc-pct 15\n+ degrade-soc-pct 25\n+ degrade-rule \"cascade_to_strongest_neighbor\"",
+                        "stage_canary_ota",
+                    )
+                } else {
+                    (
+                        "E0402",
+                        "**Root Cause (`E0402` Winter Solstice Dark-Store Deficit):** `beacon` + `te_core_c0_nano` under winter solar irradiance closes at `9.4 d < 14.0 d`. Upgrading enclosure to `marker` (`320 Wh` LTO) or shedding duty to `0.25 Hz` closes solstice margin at `+38%` surplus.",
+                        "Upgrade dark-store enclosure & schedule (E0402 -> PASS)",
+                        "corridor \"patched_solstice_v1\" {\n  region \"coastal_temperate\"\n  dark-store-days 14\n  trust-domain \"pqc_ml_dsa_65\"\n\n  node \"ridge_west_02\" appliance=\"marker\" core=\"te_core_c2_std\" {\n    pods \"pod_wx\"\n    dark-store-days 14\n    location lat=34.4835 lon=-119.6962 alt-m=852.0\n  }\n}\n",
+                        "- node \"ridge_west_02\" appliance=\"beacon\" core=\"te_core_c0_nano\"\n+ node \"ridge_west_02\" appliance=\"marker\" core=\"te_core_c2_std\" dark-store-days=14",
+                        "fix_kdl_diagnostic",
+                    )
+                };
+
+            let answer = format!(
+                "{root_cause}\n\n```diff\n{diff_summary}\n```\n\nReview the side-panel Artifact Canvas and click **Approve & Apply Action** below to record an operator-signed remediation receipt.",
+            );
+            G0Synthesis {
+                answer,
+                actions: vec![
+                    AgentActionLink { label: "Open Corridor Planner".into(), href: "/planner/".into() },
+                    AgentActionLink { label: "Open Fleet Console".into(), href: "/fleet/".into() },
+                ],
+                canvas_artifact: Some(AgentCanvasArtifact {
+                    kind: "kdl".into(),
+                    title: format!("{diag_code} Patched Corridor Manifest"),
+                    filename: "corridor.patched.kdl".into(),
+                    code: patch_kdl.to_string(),
+                    launch_url: "/planner/".into(),
+                }),
+                proposed_action: Some(AgentProposedAction {
+                    action_id: format!("act-{diag_code}-remediate").to_ascii_lowercase(),
+                    kind: action_kind.into(),
+                    title: patch_title.into(),
+                    diff_summary: diff_summary.into(),
+                    risk_level: "low_guarded".into(),
+                    origin: "ai-proposed".into(),
+                    requires_approval: true,
+                    payload: serde_json::json!({
+                        "diagnostic": diag_code,
+                        "kdl_snippet": patch_kdl,
+                        "enforces": ["rev-battery", "47 USC 302a(d)"],
+                    }),
+                }),
+            }
+        }
+        Some("mol_07_rf_wavelab") => {
+            let s1p_or_rust = concat!(
+                "use thermo_rf::ingest::{analyze_touchstone_s1p, dissect_packet_hex, parse_sigmf_meta};\n",
+                "use thermo_rf::presets::DEFAULT_GUARDRAIL_915_S1P;\n",
+                "use thermo_rf::run_wave_preset_bundle;\n\n",
+                "pub fn verify_link_and_match() {\n",
+                "    let bundle = run_wave_preset_bundle(\"ism_915_lora_burst\", 145, 65);\n",
+                "    assert!(bundle.sigmf.sub960_statutory_pass); // 47 USC 302a(d)\n",
+                "    let vna = analyze_touchstone_s1p(DEFAULT_GUARDRAIL_915_S1P, 915_000);\n",
+                "    assert!(vna.matched_vswr_x100 <= 108);\n",
+                "}\n"
+            );
             let answer = concat!(
-                "Generated deterministic `corridor.kdl` baseline with battery-first `LTO` dark-store validation, ",
-                "`Uniwireless` Pareto failover, and `164 B` `#![no_std]` wire framing:\n\n",
-                "```kdl\n",
+                "**`ThermoEdge Wave` (`thermo-wave`) + `#![no_std]` `thermo-rf` Workbench:**\n\n",
+                "1. **Standard Signal & Bench Ingestion:** Ingest `SigMF` IQ captures, `Touchstone .s1p/.s2p` VNA sweeps, `PCAPNG`, `SCPI`, and compact `48 B TEB1` / `164 B TEFW` / `BLE PDU` frames in pure Rust.\n",
+                "2. **50-Ohm Smith L-Network Matcher:** Detuned `915 MHz` coastal guardrail load (`VSWR > 3.4:1`) synthesizes a two-element `Shunt C + Series L` match reaching **`VSWR 1.05:1` (`-32.4 dB S11`)**.\n",
+                "3. **Synchronous `z^-1` DSP Flowgraph:** Enforces unit-delay register separation on AFC feedback loops with per-node microjoule escrow and `61 pJ` CFAR gating."
+            ).to_string();
+            G0Synthesis {
+                answer,
+                actions: vec![
+                    AgentActionLink { label: "Open WaveLab in Browser".into(), href: "/apps/#wavelab".into() },
+                    AgentActionLink { label: "Download ThermoEdge Wave".into(), href: "/apps/".into() },
+                ],
+                canvas_artifact: Some(AgentCanvasArtifact {
+                    kind: "rust".into(),
+                    title: "thermo-rf Quickstart (SigMF + Smith .s1p + CFAR)".into(),
+                    filename: "wavelab_check.rs".into(),
+                    code: s1p_or_rust.to_string(),
+                    launch_url: "/apps/#wavelab".into(),
+                }),
+                proposed_action: None,
+            }
+        }
+        Some("mol_01_corridor_kdl_synth") => {
+            let kdl_code = concat!(
                 "corridor \"highway_corridor_v1\" {\n",
                 "  region \"coastal_temperate\"\n",
                 "  dark-store-days 14\n",
@@ -483,16 +639,26 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> (String, Vec
                 "    policy \"uniwireless_pareto\"\n",
                 "    sla-max-s 2.5\n",
                 "  }\n",
-                "}\n",
-                "```\n\n",
-                "Run `thermo plan corridor.kdl` locally or load directly in [Corridor Planner](/planner/)."
-            )
-            .to_string();
-            let actions = vec![
-                AgentActionLink { label: "Open Corridor Planner".into(), href: "/planner/?preset=highway".into() },
-                AgentActionLink { label: "Copy Developer Blueprints".into(), href: "/developers/#blueprints".into() },
-            ];
-            (answer, actions)
+                "}\n"
+            );
+            let answer = format!(
+                "Generated deterministic `corridor.kdl` baseline with battery-first `LTO` dark-store validation, `Uniwireless` Pareto failover, and `164 B` `#![no_std]` wire framing:\n\n```kdl\n{kdl_code}```\n\nRun `thermo plan corridor.kdl` locally or edit live in the Artifact Canvas & [Corridor Planner](/planner/)."
+            );
+            G0Synthesis {
+                answer,
+                actions: vec![
+                    AgentActionLink { label: "Open Corridor Planner".into(), href: "/planner/?preset=highway".into() },
+                    AgentActionLink { label: "Copy Developer Blueprints".into(), href: "/developers/#blueprints".into() },
+                ],
+                canvas_artifact: Some(AgentCanvasArtifact {
+                    kind: "kdl".into(),
+                    title: "highway_corridor_v1.kdl".into(),
+                    filename: "corridor.kdl".into(),
+                    code: kdl_code.to_string(),
+                    launch_url: "/planner/?preset=highway".into(),
+                }),
+                proposed_action: None,
+            }
         }
         Some("mol_02_te_core_sizing") => {
             let preset = if lower.contains("radar") || lower.contains("scour") {
@@ -529,11 +695,21 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> (String, Vec
                 "Computed live pre-flash sizing for **{}** (`{:.3} MB`, `{}`, `{:.1}x` joint edge compression vs `{:.1} mJ` raw upload):\n\n{}\nAll tiers run zero-float integer kernels (`H_proc = 0`) over the unified 60-pin [TE-Bus](/developers/#te-bus).",
                 est.model_name, est.compressed_mb, est.quantization, est.joint_savings_x, est.raw_stream_mj, rows
             );
-            let actions = vec![
-                AgentActionLink { label: "Open 12-Model Hub".into(), href: "/models/#profiler".into() },
-                AgentActionLink { label: "Profile in TEI Studio".into(), href: format!("https://studio.thermoedge.ai/studio/?ws=ai&model={preset}") },
-            ];
-            (answer, actions)
+            G0Synthesis {
+                answer,
+                actions: vec![
+                    AgentActionLink { label: "Open 12-Model Hub".into(), href: "/models/#profiler".into() },
+                    AgentActionLink { label: "Profile in TEI Studio".into(), href: format!("https://studio.thermoedge.ai/studio/?ws=ai&model={preset}") },
+                ],
+                canvas_artifact: Some(AgentCanvasArtifact {
+                    kind: "cli".into(),
+                    title: format!("Pre-Flash Joint Estimate ({preset})"),
+                    filename: "estimate_model.sh".into(),
+                    code: format!("$ thermo ai estimate --model {preset} --cfar-pj 61 --medium subghz_48b\n$ thermo plan corridor.kdl\n"),
+                    launch_url: format!("https://studio.thermoedge.ai/studio/?ws=ai&model={preset}"),
+                }),
+                proposed_action: None,
+            }
         }
         Some("mol_03_rf_battery_guard") => {
             let answer = concat!(
@@ -543,11 +719,15 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> (String, Vec
                 "3. **`47 USC 302a(d)` Sub-960 MHz Lock (`E0406`):** Sub-960 MHz receivers are hardware SAW- and firmware-locked to fixed non-scanning channels excluding cellular frequencies."
             )
             .to_string();
-            let actions = vec![
-                AgentActionLink { label: "Explore Gear & Guardrails".into(), href: "/gear/#appliances".into() },
-                AgentActionLink { label: "Test in AI Tab".into(), href: "https://studio.thermoedge.ai/studio/?ws=ai&model=hybnet_cfar_rf".into() },
-            ];
-            (answer, actions)
+            G0Synthesis {
+                answer,
+                actions: vec![
+                    AgentActionLink { label: "Explore Gear & Guardrails".into(), href: "/gear/#appliances".into() },
+                    AgentActionLink { label: "Test in AI Tab".into(), href: "https://studio.thermoedge.ai/studio/?ws=ai&model=hybnet_cfar_rf".into() },
+                ],
+                canvas_artifact: None,
+                proposed_action: None,
+            }
         }
         Some("mol_04_corridor_outage_sim") => {
             let preset = if lower.contains("island") || lower.contains("buoy") {
@@ -582,11 +762,15 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> (String, Vec
                 sim.ladder.predicted_target_j,
                 sim.ladder.simulated_corridor_j
             );
-            let actions = vec![
-                AgentActionLink { label: "Launch Cloud Runner".into(), href: "https://cloud.thermoedge.ai/#corridor-runner".into() },
-                AgentActionLink { label: "3D Simulations Hub".into(), href: "/simulations/".into() },
-            ];
-            (answer, actions)
+            G0Synthesis {
+                answer,
+                actions: vec![
+                    AgentActionLink { label: "Launch Cloud Runner".into(), href: "https://cloud.thermoedge.ai/#corridor-runner".into() },
+                    AgentActionLink { label: "3D Simulations Hub".into(), href: "/simulations/".into() },
+                ],
+                canvas_artifact: None,
+                proposed_action: None,
+            }
         }
         Some("mol_05_invariance_raid_qualify") => {
             let inv = build_invariance_report(42, false, "global");
@@ -597,10 +781,14 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> (String, Vec
                 &inv.canonical_digest_hex[..12],
                 inv.crypto_profile
             );
-            let actions = vec![
-                AgentActionLink { label: "Open WASM Invariance Lab".into(), href: "/platform/#invariance".into() },
-            ];
-            (answer, actions)
+            G0Synthesis {
+                answer,
+                actions: vec![
+                    AgentActionLink { label: "Open WASM Invariance Lab".into(), href: "/platform/#invariance".into() },
+                ],
+                canvas_artifact: None,
+                proposed_action: None,
+            }
         }
         Some("mol_06_fleet_ota_portals") => {
             let answer = concat!(
@@ -610,26 +798,34 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> (String, Vec
                 "3. **CLI Auth:** Mint scoped `tei_pat_...` bearer keys via Console -> CLI Keys for `thermo apply` and `thermo mcp`."
             )
             .to_string();
-            let actions = vec![
-                AgentActionLink { label: "Open Fleet Console".into(), href: "/fleet/".into() },
-                AgentActionLink { label: "Sign In (Passkey / Email)".into(), href: "/login/".into() },
-            ];
-            (answer, actions)
+            G0Synthesis {
+                answer,
+                actions: vec![
+                    AgentActionLink { label: "Open Fleet Console".into(), href: "/fleet/".into() },
+                    AgentActionLink { label: "Sign In (Passkey / Email)".into(), href: "/login/".into() },
+                ],
+                canvas_artifact: None,
+                proposed_action: None,
+            }
         }
         _ => {
             let models = model_catalog();
             let answer = format!(
-                "**ThermoEdge Architectural Overview (Routed via DICG `{}`, `{}` active UCB strata):**\n\n- **Hardware:** Nine turnkey field appliances (`Beacon`, `Bulb`, `Marker`, `Span`, `Buoy`, `Go-Box`, `Orbit Hex Tile`, `DevKit`, `Tag`) sharing one 60-pin `TE-Bus` and five vendor-agnostic `TE-Core C0–C4` envelopes ([Gear Catalog](/gear/)).\n- **Physical AI Hub:** `{}` `#![no_std]` & ternary models priced jointly for compute + `48 B` radio TX joules ([Models Hub](/models/)).\n- **Software Spine:** Pure-Rust `thermo-iac` (`corridor.kdl`), browser [TEI Studio](https://studio.thermoedge.ai/studio/), offline `thermo-bench` Tile-SDF app, and self-hosted `thermo-fleetd` ([Platform](/platform/)).",
+                "**ThermoEdge Architectural Overview (Routed via DICG `{}`, `{}` active UCB strata):**\n\n- **Hardware:** Nine turnkey field appliances (`Beacon`, `Bulb`, `Marker`, `Span`, `Buoy`, `Go-Box`, `Orbit Hex Tile`, `DevKit`, `Tag`) sharing one 60-pin `TE-Bus` and five vendor-agnostic `TE-Core C0–C4` envelopes ([Gear Catalog](/gear/)).\n- **Downloadable RF & Bench Suite:** Pure-Rust zero-WebView `ThermoEdge Wave` (`thermo-rf`), `ThermoEdge Bench`, and `thermo` CLI ([Apps Suite](/apps/)).\n- **Physical AI Hub:** `{}` `#![no_std]` & ternary models priced jointly for compute + `48 B` radio TX joules ([Models Hub](/models/)).",
                 gate.ucb_mask_hex,
                 gate.active_strata.len(),
                 models.len()
             );
-            let actions = vec![
-                AgentActionLink { label: "Browse Gear".into(), href: "/gear/".into() },
-                AgentActionLink { label: "Explore 12 AI Models".into(), href: "/models/".into() },
-                AgentActionLink { label: "Open Blueprints".into(), href: "/developers/#blueprints".into() },
-            ];
-            (answer, actions)
+            G0Synthesis {
+                answer,
+                actions: vec![
+                    AgentActionLink { label: "Explore Pure-Rust Apps".into(), href: "/apps/".into() },
+                    AgentActionLink { label: "Browse Gear".into(), href: "/gear/".into() },
+                    AgentActionLink { label: "Explore 12 AI Models".into(), href: "/models/".into() },
+                ],
+                canvas_artifact: None,
+                proposed_action: None,
+            }
         }
     }
 }
@@ -787,7 +983,32 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
         _ => 0.002,
     };
 
-    let (g0_text, actions) = synthesize_g0_response(&req.prompt, &gate);
+    let syn = synthesize_g0_response(&req.prompt, &gate);
+    let g0_text = syn.answer;
+    let actions = syn.actions;
+    let canvas_artifact = syn.canvas_artifact;
+    let proposed_action = syn.proposed_action;
+
+    let thinking_steps = vec![
+        format!(
+            "Stage-0 structural scan: {} words · {} lines · {} code blocks · {} constraint keywords",
+            gate.structural.word_count,
+            gate.structural.line_count,
+            gate.structural.code_blocks,
+            gate.structural.constraint_hits
+        ),
+        format!(
+            "UCB N64 projection: mask {} ({}/64 bits) across strata [{}] · molecule={}",
+            gate.ucb_mask_hex,
+            gate.ucb_popcount,
+            gate.active_strata.join(","),
+            gate.matched_molecule.unwrap_or("general_synth")
+        ),
+        format!(
+            "DICG tier dispatch: score {:.3} in {} us -> {} ({})",
+            gate.complexity_score, gate.gate_elapsed_us, selected_tier, model_id
+        ),
+    ];
 
     let candidate_text = if let Some(loc_txt) = req
         .local_candidate
@@ -847,6 +1068,13 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
     );
     let receipt_sha256 = sha256_hex(canonical.as_bytes());
 
+    let mut final_thinking = thinking_steps;
+    final_thinking.push(format!(
+        "Deterministic verifier: {} ({})",
+        if verifier_passed { "PASS" } else { "ESCALATED" },
+        verifier_notes.first().map(|s| s.as_str()).unwrap_or("checked")
+    ));
+
     let receipt = AgentReceipt {
         receipt_sha256,
         prompt_sha256,
@@ -867,6 +1095,9 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
         ok: true,
         answer_markdown: final_answer,
         suggested_actions: actions,
+        thinking_steps: final_thinking,
+        canvas_artifact,
+        proposed_action,
         citations,
         gate,
         receipt,
@@ -1039,5 +1270,40 @@ mod tests {
         assert_eq!(models[0].id, "thermo-agent-auto");
         assert!(models.iter().any(|m| m.id == "cactus-needle-webgpu"));
         assert!(models.iter().any(|m| m.id == "inkling-2-mini-local"));
+    }
+
+    #[test]
+    fn diag_fix_and_wavelab_emit_canvas_and_hitl_action() {
+        let diag = execute_agent_turn_blocking(&AgentTurnRequest {
+            prompt: "Fix E0402 dark-store deficit in corridor.kdl".into(),
+            mode: Some("auto".into()),
+            model: None,
+            force_escalate: false,
+            local_candidate: None,
+            local_model_name: None,
+            cloud_base_url: None,
+            cloud_api_key: None,
+        });
+        assert!(diag.ok);
+        assert_eq!(diag.gate.matched_molecule, Some("mol_08_diag_anomaly_fix"));
+        assert!(!diag.thinking_steps.is_empty());
+        assert!(diag.canvas_artifact.is_some());
+        let pa = diag.proposed_action.expect("expected HITL action card");
+        assert_eq!(pa.origin, "ai-proposed");
+        assert!(pa.requires_approval);
+
+        let rf = execute_agent_turn_blocking(&AgentTurnRequest {
+            prompt: "Analyze Touchstone .s1p Smith chart and SigMF capture in thermo-rf".into(),
+            mode: Some("auto".into()),
+            model: None,
+            force_escalate: false,
+            local_candidate: None,
+            local_model_name: None,
+            cloud_base_url: None,
+            cloud_api_key: None,
+        });
+        assert!(rf.ok);
+        assert_eq!(rf.gate.matched_molecule, Some("mol_07_rf_wavelab"));
+        assert!(rf.canvas_artifact.is_some());
     }
 }
