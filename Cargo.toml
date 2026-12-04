@@ -18,6 +18,7 @@ members = [
     "crates/embedded/tei-ina228",
     "crates/embedded/tei-rt",
     "crates/embedded/tei-embassy",
+    "crates/embedded/tei-invariance",
     "crates/tei-stack",
     "crates/tei-ir",
     "crates/tei-nir",
@@ -55,6 +56,7 @@ authors = ["Thermodynamic Edge Intelligence Corp."]
 [workspace.dependencies]
 # Workspace crates
 tei-stack = { path = "crates/tei-stack" }
+tei-invariance = { path = "crates/embedded/tei-invariance" }
 tei-ir = { path = "crates/tei-ir" }
 tei-nir = { path = "crates/tei-nir" }
 tei-meter = { path = "crates/tei-meter" }

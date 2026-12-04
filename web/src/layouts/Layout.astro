@@ -4,39 +4,47 @@ interface Props {
   title?: string;
   description?: string;
 }
-const { title = 'tei-fabric', description = 'The Rust runtime, simulation, and visualization for the Thermodynamic Edge Intelligence compute fabric.' } = Astro.props;
+const { title = 'ThermoEdge Studio & Cloud', description = 'The Rust runtime, simulation, and browser workbench for ThermoEdge hardware and Hardware-Invariant compute.' } = Astro.props;
 ---
 <!doctype html>
 <html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
-    <title>{title} · tei-fabric</title>
+    <title>{title} · ThermoEdge</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
-  <body class="font-body">
+  <body class="font-body overflow-x-hidden">
     <header class="border-b border-brand-border">
-      <div class="max-w-7xl mx-auto px-6 py-5 flex items-center justify-between">
-        <a href="/" class="no-underline flex items-baseline gap-3">
-          <span class="font-display text-lg font-bold tracking-tight text-brand-white">tei-fabric</span>
-          <span class="font-mono text-[11px] text-brand-amber tracking-[3px] uppercase">v0.1</span>
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+        <a href="https://thermoedge.ai" class="no-underline flex items-baseline gap-3 shrink-0">
+          <span class="font-display text-lg font-bold tracking-tight text-brand-white">ThermoEdge</span>
+          <span class="font-mono text-[11px] text-brand-amber tracking-[2px] uppercase">Studio &amp; Cloud</span>
         </a>
-        <nav class="font-mono text-xs uppercase tracking-wider text-brand-gray flex gap-6">
-          <a href="/run" class="hover:text-brand-amber transition-colors no-underline">Run</a>
-          <a href="/cloud" class="hover:text-brand-amber transition-colors no-underline">Cloud</a>
-          <a href="/about" class="hover:text-brand-amber transition-colors no-underline">About</a>
-          <a href="https://compute.openie.dev" class="hover:text-brand-amber transition-colors no-underline">Periodic Stack →</a>
-          <a href="https://github.com/openie-dev/tei-fabric" class="hover:text-brand-amber transition-colors no-underline">GitHub →</a>
+        <nav class="font-mono text-[11px] uppercase tracking-wider text-brand-gray flex flex-wrap gap-x-5 gap-y-2 items-center">
+          <a href="/studio" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Studio</a>
+          <a href="/cloud" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Cloud</a>
+          <a href="/run" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Dispatcher</a>
+          <a href="/about" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">About</a>
+          <a href="https://thermoedge.ai/planner/" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Planner ↗</a>
+          <a href="https://thermoedge.ai/gear/" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Gear ↗</a>
+          <a href="https://corridor.thermoedge.ai" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Corridor ↗</a>
+          <a href="https://orbit.thermoedge.ai" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Orbit ↗</a>
         </nav>
       </div>
     </header>
     <main>
       <slot />
     </main>
-    <footer class="border-t border-brand-border mt-32">
-      <div class="max-w-7xl mx-auto px-6 py-8 text-brand-gray font-mono text-[11px] tracking-wider uppercase">
-        <p>tei-fabric · Apache 2.0 · built by Thermodynamic Edge Intelligence Corp.</p>
+    <footer class="border-t border-brand-border mt-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8 text-brand-gray font-mono text-[11px] tracking-wider uppercase flex flex-wrap items-center justify-between gap-3">
+        <p>ThermoEdge · Apache 2.0 Rust Runtime · H_proc = 0 &amp; [rev-battery]</p>
+        <p class="flex flex-wrap gap-4">
+          <a href="https://thermoedge.ai" class="hover:text-brand-amber no-underline">thermoedge.ai</a>
+          <a href="https://corridor.thermoedge.ai" class="hover:text-brand-amber no-underline">corridor.thermoedge.ai</a>
+          <a href="https://orbit.thermoedge.ai" class="hover:text-brand-amber no-underline">orbit.thermoedge.ai</a>
+        </p>
       </div>
     </footer>
   </body>

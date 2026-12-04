@@ -12,18 +12,19 @@ import Layout from '../layouts/Layout.astro';
     <p class="font-mono text-[10px] text-brand-gray uppercase tracking-wider">cmd-K commands · install nothing, ever</p>
   </div>
 
-  <div class="flex gap-5">
-    <nav id="rail" class="flex flex-col gap-1 shrink-0 w-32">
+  <div class="flex flex-col md:flex-row gap-5">
+    <nav id="rail" class="flex md:flex-col gap-1 shrink-0 md:w-36 overflow-x-auto pb-1 md:pb-0">
       <button data-ws="code"    class="ws-btn">CODE</button>
       <button data-ws="board"   class="ws-btn">BOARD</button>
       <button data-ws="build"   class="ws-btn">BUILD</button>
       <button data-ws="flash"   class="ws-btn">FLASH</button>
       <button data-ws="console" class="ws-btn">CONSOLE</button>
       <button data-ws="data"    class="ws-btn">DATA</button>
-      <button data-ws="ai"      class="ws-btn">AI</button>
-      <button data-ws="fleet"   class="ws-btn">FLEET</button>
-      <button data-ws="hub"     class="ws-btn">HUB</button>
-      <button data-ws="nir"     class="ws-btn">NIR</button>
+      <button data-ws="ai"         class="ws-btn">AI</button>
+      <button data-ws="invariance" class="ws-btn">INVARIANCE</button>
+      <button data-ws="fleet"      class="ws-btn">FLEET</button>
+      <button data-ws="hub"        class="ws-btn">HUB</button>
+      <button data-ws="nir"        class="ws-btn">NIR</button>
     </nav>
 
     <div class="flex-1 min-w-0">
@@ -331,6 +332,8 @@ next backend milestone — honest status, not a dead button).</div>
                 <option value="span">span</option>
                 <option value="beacon">beacon</option>
                 <option value="buoy">buoy</option>
+                <option value="corridor_tag">corridor_tag</option>
+                <option value="devkit">devkit</option>
               </select>
               <input id="claim-token" type="text" value="pqc-birth-09" class="w-28 bg-black/50 rounded px-2 py-1 text-brand-white border border-white/10" />
               <button id="btn-fleet-claim" class="px-2.5 py-1 rounded border border-brand-cyan/40 text-brand-cyan hover:bg-brand-cyan/10">CLAIM</button>
@@ -347,6 +350,11 @@ next backend milestone — honest status, not a dead button).</div>
             </div>
           </div>
 
+          <div id="fleet-compliance" class="bg-black/30 border border-brand-cyan/30 rounded-lg p-3 font-mono text-[11px] text-brand-light flex flex-wrap items-center justify-between gap-2">
+            <span>[rev-battery] Compliance: <span class="text-brand-amber">Battery-First Storage</span> · States <span class="text-brand-cyan">S0_SURVIVE..S3_BURST</span> · <span class="text-brand-amber">47 USC 302a(d)</span> SAW Lock · <span class="text-brand-green">K9/K10 Signal-Not-Power</span></span>
+            <span class="text-brand-cyan">H_proc = 0 · 0x01–0x05 CryptoProfile</span>
+          </div>
+
           <div id="fleet-local"></div>
           <div>
             <p class="font-mono text-[10px] text-brand-gray uppercase tracking-wider mb-2">deduplicated joule-anomaly issue cards</p>
@@ -361,10 +369,57 @@ next backend milestone — honest status, not a dead button).</div>
       </div>
 
       <div id="ws-ai" class="ws hidden">
-        <div class="glass-card p-6 max-w-2xl">
-          <p class="section-label mb-3">ai — in front of the grammar, never around it</p>
-          <p class="text-brand-light text-[13px] leading-relaxed mb-3">Today: the cmd-K palette parses the deterministic Tier-0 grammar (try <span class="font-mono text-brand-amber">help</span>). Landing in order: Tier-0.5 zero-download translation (Chrome built-in Prompt API), Tier-1 in-browser LFM2.5-350M, dispatch-decision explanation cards on the console's anomaly chips, calibration-plan generation, model dev + deploy per board with measured J/inference.</p>
-          <button id="btn-open-ck" class="font-mono text-[11px] tracking-wider px-4 py-2 rounded-lg border border-brand-amber/40 text-brand-amber hover:bg-brand-amber/10 transition-colors">OPEN cmd-K</button>
+        <div class="glass-card p-6 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p class="section-label mb-1">ai — pre-flash TE-Core C0–C4 model estimator</p>
+              <p class="text-brand-gray text-[12px]">Prices Block64 (0.461 BPW) + ExactButterflyQ16 across vendor-agnostic TE-Core envelopes with seL4 PD #37 O(1) Epoch Mux and [rev-battery] CFAR gating.</p>
+            </div>
+            <button id="btn-open-ck" class="font-mono text-[11px] tracking-wider px-4 py-2 rounded-lg border border-brand-amber/40 text-brand-amber hover:bg-brand-amber/10 transition-colors">OPEN cmd-K</button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3 font-mono text-[11px] bg-black/30 border border-white/10 rounded-lg p-4">
+            <label class="text-brand-gray">Model Preset
+              <select id="ai-preset" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10">
+                <option value="bonsai_1_7b">Bonsai-1.7B Ternary (98 MB Block64)</option>
+                <option value="hybnet_cfar_rf">HybNet RF Classifier (28 KB + CFAR)</option>
+                <option value="micro_vision_int4">Corridor Micro-Vision (1.6 MB INT4)</option>
+                <option value="sentinel_kws_submw">Acoustic Wake Sentinel (18 KB Sub-mW)</option>
+              </select>
+            </label>
+            <label class="text-brand-gray">Sovereign CryptoProfile
+              <select id="ai-crypto" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10">
+                <option value="global">0x01 Global (BLAKE3 + ML-DSA-65)</option>
+                <option value="us-cnsa20">0x02 US CNSA 2.0</option>
+                <option value="cn-guomi">0x03 CN OSCCA SM3/SM4</option>
+                <option value="kr-kpqc">0x04 KR KpqC</option>
+                <option value="eu-cra">0x05 EU CRA SLH-DSA</option>
+              </select>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-brand-light pt-4">
+              <input id="ai-cfar" type="checkbox" checked class="accent-brand-amber" /> CFAR deterministic-first gate
+            </label>
+            <div class="flex items-end">
+              <button id="btn-ai-estimate" class="primary w-full">ESTIMATE ACROSS CORES →</button>
+            </div>
+          </div>
+          <div id="ai-warnings" class="hidden font-mono text-[11px] p-3 rounded border border-red-400/40 bg-red-950/25 text-red-200"></div>
+          <div id="ai-meta" class="font-mono text-[11px] text-brand-cyan"></div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono text-[11px]">
+              <thead>
+                <tr class="text-brand-gray border-b border-white/10">
+                  <th class="py-2 pr-3">TE-Core Tier</th>
+                  <th class="py-2 pr-3">Memory Fit</th>
+                  <th class="py-2 pr-3">Latency</th>
+                  <th class="py-2 pr-3">mJ / infer</th>
+                  <th class="py-2 pr-3">Avg Power</th>
+                  <th class="py-2 pr-3">State</th>
+                  <th class="py-2">Verdict</th>
+                </tr>
+              </thead>
+              <tbody id="ai-tiers-table"></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -415,6 +470,57 @@ next backend milestone — honest status, not a dead button).</div>
             </div>
             <div id="nir-out" class="font-mono text-[12px] text-brand-light">map a graph to see its placement + joules.</div>
           </div>
+        </div>
+      </div>
+
+      <div id="ws-invariance" class="ws hidden">
+        <div class="glass-card p-6 space-y-5">
+          <div>
+            <p class="section-label mb-1">invariance — H_proc = 0 qualification &amp; computational raid</p>
+            <p class="text-brand-gray text-[12px]">Live backend verification of Block64 + Pythagorean Givens (ExactButterflyQ16), 5 Sovereign CryptoProfile roots (0x01–0x05 + official OSCCA SM3), Microkit PD #37 O(1) Mux, and LCC K=4/N=8 + F_{2^61-1} Freivalds RAID.</p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-5 gap-3 font-mono text-[11px] bg-black/30 border border-white/10 rounded-lg p-4">
+            <label class="text-brand-gray md:col-span-2">Sovereign CryptoProfile
+              <select id="st-inv-profile" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10">
+                <option value="global">0x01 Global (BLAKE3 + Ascon + ML-DSA-65)</option>
+                <option value="us-cnsa20">0x02 US CNSA 2.0</option>
+                <option value="cn-guomi">0x03 CN OSCCA (SM3/SM4)</option>
+                <option value="kr-kpqc">0x04 KR KpqC</option>
+                <option value="eu-cra">0x05 EU CRA SLH-DSA</option>
+              </select>
+            </label>
+            <label class="text-brand-gray">Seed
+              <input id="st-inv-seed" type="number" value="42" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10" />
+            </label>
+            <label class="text-brand-gray">Byzantine shards
+              <input id="st-raid-shards" type="number" min="0" max="6" value="2" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10" />
+            </label>
+            <div class="flex items-end">
+              <button id="btn-st-qualify" class="primary w-full">QUALIFY H_PROC = 0 →</button>
+            </div>
+            <label class="flex items-center gap-2 cursor-pointer text-brand-amber md:col-span-2">
+              <input id="st-inv-tamper" type="checkbox" class="accent-brand-amber" /> Inject 1-bit C4 Mill tamper (H_proc = 1 test)
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-brand-light md:col-span-3">
+              <input id="st-raid-zerosum" type="checkbox" checked class="accent-brand-amber" /> Inject Rank-1 zero-sum ABFT fault (+d, -d, -d, +d)
+            </label>
+          </div>
+          <div id="st-inv-summary" class="font-mono text-xs p-3 rounded border border-white/10 bg-black/25 text-brand-light">running invariance qualify…</div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono text-[11px]">
+              <thead>
+                <tr class="text-brand-gray border-b border-white/10">
+                  <th class="py-2 pr-3">Locus Tier</th>
+                  <th class="py-2 pr-3">Execution Model</th>
+                  <th class="py-2 pr-3">Provenance Badge</th>
+                  <th class="py-2 pr-3">Digest</th>
+                  <th class="py-2">Match</th>
+                </tr>
+              </thead>
+              <tbody id="st-inv-loci"></tbody>
+            </table>
+          </div>
+          <div id="st-raid-summary" class="font-mono text-xs p-3 rounded border border-brand-cyan/30 bg-black/25 text-brand-light"></div>
         </div>
       </div>
     </div>
@@ -894,6 +1000,10 @@ const GRAMMAR = [
     } },
   { re: /^boards$/i, cmd: 'boards', describe: () => 'scroll to the board catalog',
     run: () => $('boards').scrollIntoView({ behavior: 'smooth' }) },
+  { re: /^invariance|^qualify$/i, cmd: 'invariance', describe: () => 'open H_proc=0 & Computational RAID lab',
+    run: () => wsShow('invariance') },
+  { re: /^ai$/i, cmd: 'ai', describe: () => 'open TE-Core C0-C4 AI estimator',
+    run: () => wsShow('ai') },
 ];
 
 function ckParse(text) {
@@ -932,7 +1042,7 @@ window.addEventListener('keydown', e => {
 });
 
 // ── workspaces: the rail IS the IDE ──────────────────────────────────
-const WS = ['code','board','build','flash','console','data','ai','fleet','hub','nir'];
+const WS = ['code','board','build','flash','console','data','ai','invariance','fleet','hub','nir'];
 function wsShow(name) {
   if (!WS.includes(name)) name = 'console';
   for (const w of WS) {
@@ -944,6 +1054,8 @@ function wsShow(name) {
   if (name === 'hub') hubLoad();
   if (name === 'fleet') fleetLoad();
   if (name === 'data') dataRender();
+  if (name === 'ai') aiEstimate();
+  if (name === 'invariance') stQualify();
   if (name === 'nir') nirInit();
   if (name === 'board') boardPopulate().then(() => {
     const d = new URLSearchParams(location.search).get('d');
@@ -1243,7 +1355,8 @@ function fleetRenderTwin(st) {
   }
 }
 
-async function fleetLoad() {
+let fleetDaemonLinked = false;
+async function fleetLoad(tryDaemon = fleetDaemonLinked) {
   const rosterEl = $('fleet-roster'), localEl = $('fleet-local'), stEl = $('fleetd-status');
   // local connected board (from CONSOLE's WebSerial state)
   if (localEl) {
@@ -1254,23 +1367,37 @@ async function fleetLoad() {
   }
   const base = fleetdBase();
   const preset = $('fleet-preset')?.value || 'highway';
-  try {
-    const twin = await fetch(`${base}/api/fleet/roster?preset=${encodeURIComponent(preset)}`).then(x => {
-      if (!x.ok) throw new Error(`HTTP ${x.status}`);
-      return x.json();
-    });
-    if (stEl) stEl.firstElementChild.innerHTML = `<span class="text-brand-green">● thermo-fleetd connected</span> (${base}) · preset <span class="text-brand-light">${twin.preset}</span>`;
-    fleetRenderTwin(twin);
-    return;
-  } catch {}
+  if (tryDaemon) {
+    try {
+      const twin = await fetch(`${base}/api/fleet/roster?preset=${encodeURIComponent(preset)}`).then(x => {
+        if (!x.ok) throw new Error(`HTTP ${x.status}`);
+        return x.json();
+      });
+      fleetDaemonLinked = true;
+      if (stEl) stEl.firstElementChild.innerHTML = `<span class="text-brand-green">● thermo-fleetd connected</span> (${base}) · preset <span class="text-brand-light">${twin.preset}</span>`;
+      fleetRenderTwin(twin);
+      return;
+    } catch {
+      fleetDaemonLinked = false;
+    }
+  }
 
-  if (stEl) stEl.firstElementChild.innerHTML = `<span class="text-brand-amber">○ thermo-fleetd offline</span> (${base}) — falling back to fabric roster`;
+  if (stEl) stEl.firstElementChild.innerHTML = `<span class="text-brand-amber">○ thermo-fleetd standby</span> (${base}) — click CONNECT FLEETD for local daemon; showing backend corridor twin`;
   let d;
   try { d = await fetch(`${API_BASE}/api/fleet`).then(x => x.json()); }
   catch { if (rosterEl) rosterEl.innerHTML = '<span class="text-brand-gray">fleet service unreachable — start thermo-fleetd on 127.0.0.1:9655.</span>'; return; }
   if (!rosterEl) return;
-  if (!d.roster.length) { rosterEl.innerHTML = '<span class="text-brand-gray">no devices have reported yet — a board that POSTs a calibration report appears here.</span>'; return; }
-  rosterEl.innerHTML = d.roster.map(r => {
+  const twinCards = (d.corridor_twin || []).map(n => `
+    <div class="bg-black/30 border border-brand-cyan/25 rounded-lg p-3 flex flex-col gap-1 font-mono">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-brand-white text-[12px] font-semibold truncate">${n.node_id}</span>
+        <span class="px-1.5 py-0.5 rounded text-[10px] bg-brand-amber/15 text-brand-amber">${n.power_state}</span>
+      </div>
+      <div class="text-brand-gray text-[10px] truncate">${n.appliance_name} · ${n.core_name} · ${n.active_medium}</div>
+      <div class="text-brand-light text-[10px]">SoC ${Number(n.soc_pct).toFixed(1)}% · p_eq ${Number(n.p_eq).toFixed(2)} · H_proc=${n.h_proc} · ${n.crypto_profile}</div>
+      <div class="text-brand-gray text-[10px] truncate">${n.pqc_pubkey_fp} · ${n.active_brick} · ${n.fw_version}</div>
+    </div>`).join('');
+  const devCards = (d.roster || []).map(r => {
     const flash = r.forge ? `<button onclick="__hubFlash('${r.board_id}', true)" class="text-brand-amber text-[10px] hover:underline shrink-0">update →</button>` : '';
     const seen = r.last_seen_ms ? new Date(r.last_seen_ms).toLocaleString() : '—';
     return `<div class="bg-black/30 rounded-lg p-3 flex flex-col gap-1">
@@ -1278,10 +1405,106 @@ async function fleetLoad() {
       <div class="text-brand-gray text-[10px] truncate">${r.chip || r.board_id} · ${r.reports} report${r.reports===1?'':'s'} · ${r.substrates.length} substrate${r.substrates.length===1?'':'s'}</div>
       <div class="text-brand-light text-[10px] truncate">latest ${r.latest_j_per_op ? Number(r.latest_j_per_op).toExponential(2)+' J/op' : '—'} <span class="text-brand-gray">(${r.latest_source||'?'})</span> · seen ${seen}</div></div>`;
   }).join('');
+  rosterEl.innerHTML = twinCards + devCards || '<span class="text-brand-gray">no devices have reported yet — a board that POSTs a calibration report appears here.</span>';
 }
-$('btn-fleet-refresh')?.addEventListener('click', fleetLoad);
-$('btn-fleetd-connect')?.addEventListener('click', fleetLoad);
-$('fleet-preset')?.addEventListener('change', fleetLoad);
+
+// ── AI: TE-Core C0-C4 pre-flash estimator ──────────────────────────────
+async function aiEstimate() {
+  const tbody = $('ai-tiers-table'), warnEl = $('ai-warnings'), metaEl = $('ai-meta');
+  if (!tbody) return;
+  try {
+    const resp = await fetch(`${API_BASE}/api/ai/estimate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model_preset: $('ai-preset')?.value || 'bonsai_1_7b',
+        cfar_gate: !!$('ai-cfar')?.checked,
+        crypto_profile: $('ai-crypto')?.value || 'global',
+      }),
+    });
+    const d = await resp.json();
+    window.__studioAi = { ready: true, lastEstimate: d };
+    if (warnEl) {
+      if ((d.warnings || []).length) {
+        warnEl.classList.remove('hidden');
+        warnEl.innerHTML = d.warnings.join('<br/>');
+      } else {
+        warnEl.classList.add('hidden');
+        warnEl.textContent = '';
+      }
+    }
+    if (metaEl) {
+      metaEl.textContent = `${d.model_name} · ${d.compressed_mb} MB · ${d.op_reduction_x}x ExactButterfly · ${d.sel4_epoch_mux} · wire 0x0${d.crypto_wire_byte} ${d.crypto_profile}`;
+    }
+    tbody.innerHTML = (d.tiers || []).map(t => {
+      const cls = t.verdict === 'PASS' ? 'text-brand-green' : (t.verdict === 'CFAR_GATE_WARN' ? 'text-red-300' : 'text-brand-gray');
+      return `<tr class="border-b border-white/5 text-brand-light">
+        <td class="py-2 pr-3 text-brand-white font-semibold">${t.tier_id}</td>
+        <td class="py-2 pr-3">${t.fits_memory ? 'FIT' : 'OVER'} (${t.envelope_ram_mb} MB)</td>
+        <td class="py-2 pr-3">${t.latency_ms} ms</td>
+        <td class="py-2 pr-3">${t.energy_per_infer_mj} mJ</td>
+        <td class="py-2 pr-3">${t.avg_power_mw} mW</td>
+        <td class="py-2 pr-3 text-brand-amber">${t.min_power_state}</td>
+        <td class="py-2 font-semibold ${cls}">${t.verdict}</td>
+      </tr>`;
+    }).join('');
+  } catch (e) {
+    if (metaEl) metaEl.textContent = `ai estimate error: ${e?.message || e}`;
+  }
+}
+$('btn-ai-estimate')?.addEventListener('click', aiEstimate);
+$('ai-preset')?.addEventListener('change', aiEstimate);
+$('ai-cfar')?.addEventListener('change', aiEstimate);
+$('ai-crypto')?.addEventListener('change', aiEstimate);
+
+// ── INVARIANCE: live backend H_proc = 0 & RAID qualification ───────────
+async function stQualify() {
+  const sumEl = $('st-inv-summary'), tbody = $('st-inv-loci'), raidEl = $('st-raid-summary');
+  if (!tbody) return;
+  try {
+    const resp = await fetch(`${API_BASE}/api/invariance/qualify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        seed: parseInt($('st-inv-seed')?.value || '42', 10) || 42,
+        tamper_bit: !!$('st-inv-tamper')?.checked,
+        crypto_profile: $('st-inv-profile')?.value || 'global',
+        corrupted_shards: parseInt($('st-raid-shards')?.value || '2', 10) || 0,
+        zero_sum_attack: !!$('st-raid-zerosum')?.checked,
+      }),
+    });
+    const d = await resp.json();
+    window.__studioInvariance = { ready: true, lastReport: d };
+    const inv = d.invariance || {};
+    const raid = d.raid || {};
+    if (sumEl) {
+      sumEl.className = inv.h_proc === 0
+        ? 'font-mono text-xs p-3 rounded border border-brand-green/40 bg-emerald-950/20 text-emerald-200'
+        : 'font-mono text-xs p-3 rounded border border-red-400/40 bg-red-950/25 text-red-200';
+      sumEl.textContent = `H_proc = ${inv.h_proc} · wire 0x0${inv.crypto_wire_byte} (${inv.crypto_profile}) · canonical ${inv.canonical_digest_hex} · ${inv.mill_core_solidify_ms} ms Mill solid · ${inv.sls_zero_copy_bind_ns} ns SLS`;
+    }
+    tbody.innerHTML = (inv.loci || []).map(l => `
+      <tr class="border-b border-white/5 text-brand-light">
+        <td class="py-2 pr-3 font-semibold text-brand-white">${l.tier}</td>
+        <td class="py-2 pr-3">${l.execution_model}</td>
+        <td class="py-2 pr-3 text-brand-cyan">${l.provenance_badge}</td>
+        <td class="py-2 pr-3 text-[10px]">${l.digest_hex.slice(0, 16)}…</td>
+        <td class="py-2 font-semibold ${l.matches_canonical ? 'text-brand-green' : 'text-red-300'}">${l.matches_canonical ? 'EXACT' : 'TAMPER'}</td>
+      </tr>`).join('');
+    if (raidEl) {
+      raidEl.textContent = `${raid.status_summary} · naive_abft_caught=${raid.naive_abft_caught} · freivalds_p61_caught=${raid.freivalds_p61_caught} · H4 swap ΔJ=${raid.h4_chip_swap_delta_pct}%`;
+    }
+  } catch (e) {
+    if (sumEl) sumEl.textContent = `qualify error: ${e?.message || e}`;
+  }
+}
+$('btn-st-qualify')?.addEventListener('click', stQualify);
+$('st-inv-profile')?.addEventListener('change', stQualify);
+$('st-inv-tamper')?.addEventListener('change', stQualify);
+$('st-raid-zerosum')?.addEventListener('change', stQualify);
+$('btn-fleet-refresh')?.addEventListener('click', () => fleetLoad());
+$('btn-fleetd-connect')?.addEventListener('click', () => fleetLoad(true));
+$('fleet-preset')?.addEventListener('change', () => fleetLoad());
 
 $('btn-ota-stage')?.addEventListener('click', async () => {
   const out = $('ota-result');

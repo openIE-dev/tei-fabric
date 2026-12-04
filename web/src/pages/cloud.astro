@@ -9,7 +9,7 @@ import Layout from '../layouts/Layout.astro';
     Run teiOS. <span class="text-brand-amber italic">Own no hardware.</span>
   </h1>
   <p class="text-brand-light text-lg md:text-xl max-w-3xl leading-relaxed">
-    Pick a substrate, run a real workload through the real runtime, and read the energy honestly. We report three numbers and never blur them: what the work would cost on the <em>target</em> chip, what the <em>simulator</em> measured running it, and the real energy the <em>host machine</em> burned to do the simulating. The host is a stand-in for TEI silicon — its joules are real, but they are not the target&rsquo;s.
+    Pick a substrate, run a real workload through the real runtime, and read the energy honestly. We report three numbers and never blur them: what the work would cost on the <em>target</em> chip, what the <em>simulator</em> measured running it, and the real energy the <em>host machine</em> burned to do the simulating. The host is a stand-in for target hardware — its joules are real, but they are not the target&rsquo;s.
   </p>
 </section>
 
@@ -82,6 +82,90 @@ import Layout from '../layouts/Layout.astro';
       <p class="section-label mb-1">Target estimate</p>
       <div id="fpga-out" class="mt-3">
         <p class="text-brand-gray font-mono text-sm">Enter a measured FPGA energy to derive a target estimate.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="corridor-runner" class="max-w-7xl mx-auto px-6 pb-24">
+  <p class="section-label mb-4">Multi-Node Virtual Corridor Runner · [rev-battery] + H_proc = 0</p>
+  <h2 class="font-display text-3xl md:text-4xl font-bold text-brand-white tracking-tight mb-4">
+    Cut grid power &amp; fiber. Verify <span class="text-brand-amber italic">72h survival</span> before hardware.
+  </h2>
+  <p class="text-brand-light text-base max-w-3xl leading-relaxed mb-8">
+    Exercise multi-node Corridor presets (<code class="font-mono text-brand-amber">Marker</code>, <code class="font-mono text-brand-amber">Bulb</code>, <code class="font-mono text-brand-amber">Beacon</code>, <code class="font-mono text-brand-amber">Span</code>, <code class="font-mono text-brand-amber">Buoy</code>, <code class="font-mono text-brand-amber">Go-Box</code>, <code class="font-mono text-brand-amber">Corridor Tag</code>) under outage conditions, sovereign <code class="font-mono text-brand-cyan">CryptoProfile</code> sealing, <code class="font-mono text-brand-cyan">LCC K=4/N=8</code> + <code class="font-mono text-brand-cyan">F_{2^61-1}</code> Freivalds checks, and statutory <code class="font-mono text-brand-amber">E0406/E0407</code> gates.
+  </p>
+
+  <div class="grid lg:grid-cols-[380px_1fr] gap-6">
+    <div class="glass-card p-6 self-start space-y-4">
+      <div>
+        <p class="section-label mb-2">Corridor preset</p>
+        <div class="grid grid-cols-2 gap-2 font-mono text-xs">
+          <button type="button" data-cr-preset="highway" class="cr-preset-btn px-3 py-2 rounded border border-brand-amber text-brand-amber text-left">Highway</button>
+          <button type="button" data-cr-preset="island" class="cr-preset-btn px-3 py-2 rounded border border-brand-border text-brand-gray hover:text-brand-light text-left">Island</button>
+          <button type="button" data-cr-preset="airfield" class="cr-preset-btn px-3 py-2 rounded border border-brand-border text-brand-gray hover:text-brand-light text-left">Airfield</button>
+          <button type="button" data-cr-preset="gobox" class="cr-preset-btn px-3 py-2 rounded border border-brand-border text-brand-gray hover:text-brand-light text-left">Go-Box</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3 font-mono text-xs">
+        <label class="block text-brand-gray">Outage (hours)
+          <input id="cr-duration" type="number" min="1" max="720" value="72" class="w-full mt-1 bg-brand-navy border border-brand-border rounded px-2 py-1.5 text-sm text-brand-white" />
+        </label>
+        <label class="block text-brand-gray">Byzantine shards
+          <input id="cr-shards" type="number" min="0" max="6" value="2" class="w-full mt-1 bg-brand-navy border border-brand-border rounded px-2 py-1.5 text-sm text-brand-white" />
+        </label>
+      </div>
+
+      <label class="block font-mono text-xs text-brand-gray">Sovereign CryptoProfile
+        <select id="cr-profile" class="w-full mt-1 bg-brand-navy border border-brand-border rounded px-2 py-1.5 text-sm text-brand-white">
+          <option value="global">0x01 Global (BLAKE3 + Ascon + ML-DSA-65)</option>
+          <option value="us-cnsa20">0x02 US CNSA 2.0 (SHA-384 + ML-DSA-87)</option>
+          <option value="cn-guomi">0x03 CN OSCCA (SM3 + SM4)</option>
+          <option value="kr-kpqc">0x04 KR KpqC (LSH-256 + HAETAE)</option>
+          <option value="eu-cra">0x05 EU CRA (SHA3-256 + SLH-DSA)</option>
+        </select>
+      </label>
+
+      <div class="space-y-2 font-mono text-[11px] text-brand-light pt-1">
+        <label class="flex items-center gap-2 cursor-pointer"><input id="cr-cut-grid" type="checkbox" checked class="accent-brand-amber" /> Cut utility grid power</label>
+        <label class="flex items-center gap-2 cursor-pointer"><input id="cr-cut-fiber" type="checkbox" checked class="accent-brand-amber" /> Cut primary fiber backhaul</label>
+        <label class="flex items-center gap-2 cursor-pointer"><input id="cr-zerosum" type="checkbox" checked class="accent-brand-amber" /> Inject Rank-1 zero-sum ABFT fault</label>
+        <label class="flex items-center gap-2 cursor-pointer text-brand-amber"><input id="cr-scan-sub960" type="checkbox" class="accent-brand-amber" /> Test &lt;960 MHz scan mode (E0406)</label>
+        <label class="flex items-center gap-2 cursor-pointer text-brand-amber"><input id="cr-rf-power" type="checkbox" class="accent-brand-amber" /> Test Ambient RF DC mode (E0407)</label>
+      </div>
+
+      <button id="corridor-run-btn" type="button" class="w-full font-mono text-sm uppercase tracking-wider py-3 rounded border border-brand-amber text-brand-amber hover:bg-brand-amber hover:text-brand-dark transition-colors">
+        Run Multi-Node Corridor →
+      </button>
+    </div>
+
+    <div class="glass-card p-6 space-y-5">
+      <div id="corridor-diag" class="font-mono text-xs p-3 rounded border border-brand-border bg-black/30 text-brand-gray">running corridor physics…</div>
+
+      <div id="corridor-ladder" class="grid sm:grid-cols-3 gap-3 font-mono text-xs"></div>
+
+      <div id="corridor-raid-summary" class="font-mono text-xs p-3 rounded border border-white/10 bg-black/25 text-brand-light"></div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left font-mono text-[11px]">
+          <thead>
+            <tr class="text-brand-gray border-b border-brand-border">
+              <th class="py-2 pr-3">Node</th>
+              <th class="py-2 pr-3">Core Envelope</th>
+              <th class="py-2 pr-3">State</th>
+              <th class="py-2 pr-3">Min SoC</th>
+              <th class="py-2 pr-3">Active Path</th>
+              <th class="py-2">H_proc Digest</th>
+            </tr>
+          </thead>
+          <tbody id="corridor-nodes"></tbody>
+        </table>
+      </div>
+
+      <div>
+        <p class="font-mono text-[10px] uppercase tracking-wider text-brand-gray mb-1">Generated corridor.kdl manifest</p>
+        <pre id="corridor-kdl" class="font-mono text-[11px] text-brand-light bg-black/40 border border-white/10 rounded p-3 overflow-x-auto"></pre>
       </div>
     </div>
   </div>
@@ -295,6 +379,92 @@ renderPicker();
 renderFields();
 $('run').onclick = run;
 $('fpga-run').onclick = fpgaRun;
+
+// ── Multi-Node Virtual Corridor Runner ──────────────────────────────────
+let activeCrPreset = 'highway';
+document.querySelectorAll('.cr-preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    activeCrPreset = btn.getAttribute('data-cr-preset') || 'highway';
+    document.querySelectorAll('.cr-preset-btn').forEach(b => {
+      const sel = b.getAttribute('data-cr-preset') === activeCrPreset;
+      b.classList.toggle('border-brand-amber', sel);
+      b.classList.toggle('text-brand-amber', sel);
+      b.classList.toggle('border-brand-border', !sel);
+      b.classList.toggle('text-brand-gray', !sel);
+    });
+    runCorridorCloud();
+  });
+});
+
+async function runCorridorCloud() {
+  const diagEl = $('corridor-diag');
+  const ladEl = $('corridor-ladder');
+  const raidEl = $('corridor-raid-summary');
+  const nodesEl = $('corridor-nodes');
+  const kdlEl = $('corridor-kdl');
+  const body = {
+    preset: activeCrPreset,
+    duration_h: parseInt($('cr-duration')?.value || '72', 10) || 72,
+    cut_grid: !!$('cr-cut-grid')?.checked,
+    cut_fiber: !!$('cr-cut-fiber')?.checked,
+    storm_solar_derate: 0.25,
+    corrupted_shards: parseInt($('cr-shards')?.value || '2', 10) || 0,
+    zero_sum_attack: !!$('cr-zerosum')?.checked,
+    crypto_profile: $('cr-profile')?.value || 'global',
+    sub960_scan_mode: !!$('cr-scan-sub960')?.checked,
+    ambient_rf_power_mode: !!$('cr-rf-power')?.checked,
+  };
+  try {
+    const res = await fetch(`${API_BASE}/api/cloud/corridor-run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const d = await res.json();
+    window.__thermoCloudCorridor = { ready: true, lastRun: d };
+    if (!d.ok) {
+      diagEl.className = 'font-mono text-xs p-3 rounded border border-red-400/50 bg-red-950/30 text-red-200';
+      diagEl.innerHTML = (d.diagnostics || []).map(x => `<div>${x}</div>`).join('');
+      ladEl.innerHTML = '';
+      raidEl.textContent = 'Simulation blocked by compiler/statutory guardrail.';
+      nodesEl.innerHTML = '';
+      kdlEl.textContent = '# fix E0406 / E0407 guardrail violation to emit corridor.kdl';
+      return;
+    }
+    diagEl.className = 'font-mono text-xs p-3 rounded border border-emerald-400/40 bg-emerald-950/20 text-emerald-200';
+    diagEl.innerHTML = (d.diagnostics || []).map(x => `<div>${x}</div>`).join('');
+    const h = d.host || {};
+    ladEl.innerHTML = [
+      ['Predicted × Target', fmtJ(d.ladder?.predicted_target_j), 'text-brand-amber'],
+      ['Simulated × Corridor', fmtJ(d.ladder?.simulated_corridor_j), 'text-emerald-300'],
+      [`Host × ${h.acquisition || 'measured'}`, fmtJ(d.ladder?.host_measured_j), 'text-sky-300'],
+    ].map(([k, v, cls]) => `<div class="p-3 rounded border border-white/10 bg-black/30"><div class="text-brand-gray text-[10px] uppercase">${k}</div><div class="text-sm font-semibold ${cls} mt-1">${v}</div></div>`).join('');
+
+    const inv = d.invariance || {};
+    const raid = d.raid || {};
+    raidEl.innerHTML = `H_proc = <span class="text-brand-amber">${inv.h_proc}</span> · CryptoProfile <span class="text-cyan-300">0x0${inv.crypto_wire_byte} ${inv.crypto_profile}</span> · ${raid.status_summary} · naive_abft_caught=${raid.naive_abft_caught} · freivalds_p61_caught=<span class="text-emerald-300">${raid.freivalds_p61_caught}</span>`;
+
+    nodesEl.innerHTML = (d.nodes || []).map(n => `
+      <tr class="border-b border-white/5 text-brand-light">
+        <td class="py-2 pr-3 font-semibold text-brand-white">${n.node_id}<div class="text-[10px] text-brand-gray">${n.appliance}</div></td>
+        <td class="py-2 pr-3">${n.core_tier}</td>
+        <td class="py-2 pr-3 text-brand-amber">${n.power_state}</td>
+        <td class="py-2 pr-3">${n.min_soc_pct}% → ${n.end_soc_pct}%</td>
+        <td class="py-2 pr-3">${n.active_medium}</td>
+        <td class="py-2 text-[10px] text-cyan-300">${n.h_proc_digest.slice(0, 12)}… <span class="text-brand-gray">${n.provenance_badge}</span></td>
+      </tr>`).join('');
+    kdlEl.textContent = d.corridor_kdl || '';
+  } catch (e) {
+    window.__thermoCloudCorridor = { ready: true, error: String(e?.message || e) };
+    diagEl.textContent = `corridor runner error: ${e?.message || e}`;
+  }
+}
+
+if ($('corridor-run-btn')) {
+  $('corridor-run-btn').onclick = runCorridorCloud;
+  runCorridorCloud();
+}
 </script>
 
 </Layout>

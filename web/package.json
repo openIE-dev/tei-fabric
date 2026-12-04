@@ -6,7 +6,11 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "preview": "astro preview"
+    "preview": "astro preview",
+    "test": "node e2e/verify.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.59.1"
   },
   "dependencies": {
     "@codemirror/commands": "^6.10.3",

@@ -1,0 +1,8 @@
+[package]
+name = "tei-invariance"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "no_std H_proc=0 hardware-invariance kernel, Sovereign CryptoProfile (0x01..0x05 + OSCCA SM3), ProvenanceBadge, and LCC + F_(2^61-1) Computational RAID."
+
+[dependencies]

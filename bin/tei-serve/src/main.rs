@@ -37,6 +37,7 @@ use tower_http::cors::{Any, CorsLayer};
 use tracing::info;
 
 mod calib;
+mod corridor;
 
 /// One pending chunked upload. Lives only until the final chunk arrives or
 /// the GC sweep drops it.
@@ -732,9 +733,12 @@ async fn get_fleet(State(state): State<AppState>) -> Json<serde_json::Value> {
             .cmp(&a["last_seen_ms"].as_u64().unwrap_or(0))
     });
 
+    let tw = corridor::default_fleet_corridor_twin();
     Json(serde_json::json!({
         "devices": roster.len(),
         "roster": roster,
+        "compliance": tw["compliance"],
+        "corridor_twin": tw["corridor_twin"],
     }))
 }
 
@@ -1442,6 +1446,9 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/dispatch/stream", post(post_dispatch_stream))
         .route("/api/execute", post(post_execute))
         .route("/api/cloud/run", post(post_cloud_run))
+        .route("/api/cloud/corridor-run", post(corridor::post_cloud_corridor_run))
+        .route("/api/invariance/qualify", post(corridor::post_invariance_qualify))
+        .route("/api/ai/estimate", post(corridor::post_ai_estimate))
         .route("/api/cloud/fpga-estimate", post(post_cloud_fpga_estimate))
         .route("/api/field-gpu-pack", post(post_field_gpu_pack))
         .route("/api/field-gpu-shaders", get(get_field_gpu_shaders))
