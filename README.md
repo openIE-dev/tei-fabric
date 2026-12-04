@@ -72,4 +72,4 @@ Apache-2.0. See `LICENSE-APACHE`.
 
 The Periodic Stack catalog (`data/stack.json`) is content from compute.openie.dev and tracks that source. tei-fabric composes the open substrate-simulation ecosystem (gdsfactory, SAX, thrml, CrossSim, Lava, NIR, the DeBenedictis adiabatic-analysis flow) rather than reinventing it — the fabric is the joule-aware orchestration above tools those communities validate.
 
-Built by [Thermodynamic Edge Intelligence Corp.](https://thermoedge.ai) — a subsidiary of Open Interface Engineering.
+Built by [Thermodynamic Edge Intelligence, Inc.](https://thermoedge.ai).

@@ -51,7 +51,7 @@ edition = "2024"
 rust-version = "1.96"
 license = "Apache-2.0"
 repository = "https://github.com/openie-dev/tei-fabric"
-authors = ["Thermodynamic Edge Intelligence Corp."]
+authors = ["Thermodynamic Edge Intelligence, Inc."]
 
 [workspace.dependencies]
 # Workspace crates
