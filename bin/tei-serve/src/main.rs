@@ -37,6 +37,7 @@ use tei_substrate_traits::Substrate;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tracing::info;
 
+mod agent;
 mod auth;
 mod calib;
 mod corridor;
@@ -1425,6 +1426,11 @@ pub(crate) fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/api/models/catalog", get(corridor::get_models_catalog))
+        .route("/api/agent/models", get(agent::get_agent_models))
+        .route("/api/agent/v1/models", get(agent::get_agent_models))
+        .route("/api/agent/gate", post(agent::post_agent_gate))
+        .route("/api/agent/turn", post(agent::post_agent_turn))
+        .route("/api/agent/v1/chat/completions", post(agent::post_openai_chat_completions))
         .route("/api/auth/session", get(auth::get_auth_session))
         .route("/api/auth/passkey/start", post(auth::post_passkey_start))
         .route("/api/auth/passkey/finish", post(auth::post_passkey_finish))

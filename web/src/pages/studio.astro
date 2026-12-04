@@ -1118,7 +1118,12 @@ function ckRender() {
   const p = ckParse(ckInput.value);
   if (!p) { ckParsed.innerHTML = '<span class="text-brand-gray">…</span>'; return; }
   if (p.unknown) {
-    ckParsed.innerHTML = `<span class="text-brand-gray">unrecognized — Tier-0 grammar only (AI translation lands next). try </span><span class="text-brand-amber">help</span>`;
+    ckParsed.innerHTML = `<span class="text-brand-gray">Not in Tier-0 grammar — </span><button id="ck-ask-agent-btn" type="button" class="text-brand-amber underline cursor-pointer bg-transparent border-0 p-0 font-mono text-[11px]">Ask ThermoEdge Agent (DICG) &rarr;</button> <span class="text-brand-gray">· or try </span><span class="text-brand-cyan">help</span>`;
+    document.getElementById('ck-ask-agent-btn')?.addEventListener('click', () => {
+      const q = ckInput.value;
+      ckHide();
+      if (typeof window.__teiOpenStudioAgent === 'function') window.__teiOpenStudioAgent(q);
+    });
     return;
   }
   ckParsed.innerHTML = `<span class="text-brand-amber">→ ${p.g.cmd}</span> <span class="text-brand-light">· ${p.g.describe(p.m)}</span> <span class="text-brand-gray">· Enter to run</span>`;

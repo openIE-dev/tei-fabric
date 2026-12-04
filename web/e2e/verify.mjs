@@ -82,6 +82,28 @@ for (const vp of VIEWPORTS) {
       issues.push(`[backend-public] expected 12 models in /api/models/catalog, got ${JSON.stringify(catJson)}`);
     }
   }
+  const gateResp = await reqCtx.request.post(`${API_ORIGIN}/api/agent/gate`, {
+    data: { prompt: 'Generate a corridor.kdl manifest with Marker C3 Pro and Beacon C0 Nano' },
+  });
+  if (gateResp.status() !== 200) {
+    issues.push(`[backend-agent] expected POST /api/agent/gate -> 200, got ${gateResp.status()}`);
+  } else {
+    const gJson = await gateResp.json();
+    if (!gJson?.ok || !gJson?.gate?.ucb_mask_hex?.startsWith('0x') || gJson?.gate?.gate_elapsed_us >= 10000) {
+      issues.push(`[backend-agent] unexpected /api/agent/gate response: ${JSON.stringify(gJson)}`);
+    }
+  }
+  const oaiResp = await reqCtx.request.post(`${API_ORIGIN}/api/agent/v1/chat/completions`, {
+    data: { model: 'thermo-agent-auto', messages: [{ role: 'user', content: 'Size scour_fmcw_radar across TE-Core C0-C4' }] },
+  });
+  if (oaiResp.status() !== 200) {
+    issues.push(`[backend-agent] expected POST /api/agent/v1/chat/completions -> 200, got ${oaiResp.status()}`);
+  } else {
+    const oJson = await oaiResp.json();
+    if (oJson?.object !== 'chat.completion' || (oJson?.x_dhebh_receipt?.receipt_sha256 || '').length !== 64) {
+      issues.push(`[backend-agent] invalid OpenAI drop-in response: ${JSON.stringify(oJson)}`);
+    }
+  }
   for (const ep of ['/api/fleet', '/api/portals']) {
     const r = await reqCtx.request.get(`${API_ORIGIN}${ep}`);
     if (r.status() !== 401) {
@@ -272,6 +294,11 @@ for (const vp of VIEWPORTS) {
     { timeout: 10000 }
   );
   await page.click('#tei-tokens-close');
+
+  // Studio header Agent drawer button opens #tei-agent-drawer cleanly
+  await page.click('#tei-nav-agent-btn');
+  await page.waitForSelector('#tei-agent-drawer:not(.hidden)', { timeout: 5000 });
+  await page.click('#tei-ag-close');
 
   // Sign Out -> re-locks gate -> Returning Passkey Sign-In (discoverable / empty email!) unlocks cleanly
   await page.click('#tei-nav-logout-btn');

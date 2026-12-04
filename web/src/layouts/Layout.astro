@@ -304,6 +304,7 @@ const {
         </nav>
 
         <div id="tei-nav-account" class="flex flex-wrap items-center gap-2 font-mono text-[11px] shrink-0">
+          <button id="tei-nav-agent-btn" type="button" class="px-2.5 py-1 rounded border border-brand-amber/45 bg-brand-amber/10 text-brand-amber hover:bg-brand-amber/20 transition-colors cursor-pointer">⚡ Agent</button>
           <span id="tei-nav-user" class="hidden text-brand-light px-2.5 py-1 rounded border border-brand-border bg-white/[0.03] max-w-[165px] truncate"></span>
           <button id="tei-nav-portals-btn" type="button" class="hidden px-2.5 py-1 rounded border border-brand-amber/40 text-brand-amber hover:bg-brand-amber/10 transition-colors cursor-pointer">Portals</button>
           <button id="tei-nav-add-passkey" type="button" class="hidden px-2.5 py-1 rounded border border-white/15 text-brand-light hover:border-brand-cyan/50 transition-colors cursor-pointer">+ Passkey</button>
@@ -844,6 +845,112 @@ const {
             auth.setSession(null);
           }
         })();
+      })();
+    </script>
+    <!-- ThermoEdge DHEBH Agent Drawer (⌘J) -->
+    <aside id="tei-agent-drawer" class="hidden fixed bottom-5 right-4 sm:right-6 w-[min(94vw,430px)] max-h-[78vh] flex-col rounded-2xl border border-white/15 bg-[#070a11]/98 backdrop-blur-xl shadow-[0_24px_70px_rgba(0,0,0,0.8)] overflow-hidden z-[150]">
+      <div class="px-4 py-3 border-b border-white/10 bg-white/[0.03] flex items-center justify-between gap-2">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-display text-sm font-bold text-brand-white">ThermoEdge Agent</span>
+            <span class="font-mono text-[9.5px] uppercase px-1.5 py-0.5 rounded bg-brand-amber/15 text-brand-amber border border-brand-amber/30">DHEBH · DICG</span>
+          </div>
+          <div id="tei-ag-pill" class="font-mono text-[10px] text-brand-cyan">Stage-0 UCB Gate Ready (&lt;1 ms)</div>
+        </div>
+        <div class="flex items-center gap-2">
+          <a href="https://thermoedge.ai/agent/" target="_blank" rel="noopener" class="font-mono text-[10px] text-brand-amber no-underline hover:underline">Full UI &nearr;</a>
+          <button id="tei-ag-close" type="button" class="px-2 py-1 rounded border border-white/15 font-mono text-[10px] text-brand-gray hover:text-brand-white cursor-pointer">Esc</button>
+        </div>
+      </div>
+      <div id="tei-ag-msgs" class="flex-1 overflow-y-auto p-4 space-y-3 min-h-[200px] max-h-[44vh] text-xs font-body text-brand-slate">
+        <div class="rounded-lg border border-white/10 bg-white/[0.02] p-3">
+          Instant deterministic + federated assistant for <span class="font-mono text-brand-white">app.rs</span>, <span class="font-mono text-brand-cyan">TE-Core C0-C4</span> sizing, <span class="font-mono text-brand-amber">corridor.kdl</span>, and blackout sims.
+        </div>
+      </div>
+      <form id="tei-ag-form" class="p-3 border-t border-white/10 bg-black/40 flex gap-2 items-center">
+        <input id="tei-ag-input" type="text" required placeholder="Ask ThermoEdge Agent (⌘J)..." class="flex-1 rounded-lg border border-white/15 bg-brand-navy px-3 py-2 text-xs text-brand-white outline-none focus:border-brand-amber" />
+        <button id="tei-ag-send" type="submit" class="px-3.5 py-2 rounded-lg bg-brand-amber text-brand-dark font-mono text-xs font-semibold hover:bg-brand-gold transition-colors cursor-pointer">Run</button>
+      </form>
+    </aside>
+
+    <script is:inline>
+      (function () {
+        var openBtn = document.getElementById('tei-nav-agent-btn');
+        var drawer = document.getElementById('tei-agent-drawer');
+        var closeBtn = document.getElementById('tei-ag-close');
+        var pill = document.getElementById('tei-ag-pill');
+        var msgs = document.getElementById('tei-ag-msgs');
+        var form = document.getElementById('tei-ag-form');
+        var input = document.getElementById('tei-ag-input');
+        var sendBtn = document.getElementById('tei-ag-send');
+
+        function openAg(prefill) {
+          if (!drawer) return;
+          drawer.classList.remove('hidden');
+          drawer.classList.add('flex');
+          if (prefill && input) input.value = prefill;
+          setTimeout(function () { if (input) input.focus(); }, 20);
+        }
+        function closeAg() {
+          if (!drawer) return;
+          drawer.classList.add('hidden');
+          drawer.classList.remove('flex');
+        }
+        window.__teiOpenStudioAgent = openAg;
+
+        if (openBtn) openBtn.addEventListener('click', function () {
+          if (drawer && drawer.classList.contains('hidden')) openAg();
+          else closeAg();
+        });
+        if (closeBtn) closeBtn.addEventListener('click', closeAg);
+        window.addEventListener('keydown', function (e) {
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+            e.preventDefault();
+            if (drawer && drawer.classList.contains('hidden')) openAg();
+            else closeAg();
+          }
+        });
+        if (form) {
+          form.addEventListener('submit', async function (ev) {
+            ev.preventDefault();
+            var q = String(input ? input.value : '').trim();
+            if (!q || !msgs) return;
+            if (input) input.value = '';
+            var u = document.createElement('div');
+            u.className = 'ml-6 rounded-lg border border-brand-amber/30 bg-brand-amber/10 p-2.5 text-brand-white';
+            u.textContent = q;
+            msgs.appendChild(u);
+            if (sendBtn) sendBtn.disabled = true;
+            if (pill) pill.textContent = 'DICG routing...';
+            try {
+              var base = (window.__teiAuth && window.__teiAuth.apiBase) ? window.__teiAuth.apiBase : '';
+              var resp = await window.fetch(base + '/api/agent/turn', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ prompt: q, mode: 'auto' }),
+              });
+              var d = await resp.json();
+              var r = d.receipt || {};
+              if (pill) pill.textContent = (r.selected_tier || 'OK') + ' · ' + (r.gate_elapsed_us || 0) + ' us';
+              var a = document.createElement('div');
+              a.className = 'rounded-lg border border-brand-cyan/30 bg-white/[0.03] p-3 space-y-1.5';
+              var txt = String(d.answer_markdown || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+              a.innerHTML = '<div class="text-brand-light whitespace-pre-wrap">' + txt + '</div>' +
+                '<div class="pt-1.5 border-t border-white/10 font-mono text-[9.5px] text-brand-amber">' +
+                String(r.selected_tier || '') + ' · ' + Number(r.joule_savings_pct || 0).toFixed(1) + '% J saved · sha256:' + String(r.receipt_sha256 || '').slice(0, 10) +
+                '</div>';
+              msgs.appendChild(a);
+              msgs.scrollTop = msgs.scrollHeight;
+            } catch (err) {
+              var eDiv = document.createElement('div');
+              eDiv.className = 'text-red-300 font-mono text-xs';
+              eDiv.textContent = 'Agent error: ' + (err && err.message ? err.message : err);
+              msgs.appendChild(eDiv);
+            } finally {
+              if (sendBtn) sendBtn.disabled = false;
+            }
+          });
+        }
       })();
     </script>
   </body>
