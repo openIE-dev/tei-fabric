@@ -70,9 +70,18 @@ for (const vp of VIEWPORTS) {
   await ctx.close();
 }
 
-// 2. Verify unauthenticated backend rejects /api/fleet and /api/portals with 401
+// 2. Verify public /api/models/catalog + unauthenticated backend rejects /api/fleet and /api/portals with 401
 {
   const reqCtx = await browser.newContext();
+  const catResp = await reqCtx.request.get(`${API_ORIGIN}/api/models/catalog`);
+  if (catResp.status() !== 200) {
+    issues.push(`[backend-public] expected GET ${API_ORIGIN}/api/models/catalog -> 200, got ${catResp.status()}`);
+  } else {
+    const catJson = await catResp.json();
+    if (!catJson?.ok || catJson?.count !== 12 || (catJson?.models || []).length !== 12) {
+      issues.push(`[backend-public] expected 12 models in /api/models/catalog, got ${JSON.stringify(catJson)}`);
+    }
+  }
   for (const ep of ['/api/fleet', '/api/portals']) {
     const r = await reqCtx.request.get(`${API_ORIGIN}${ep}`);
     if (r.status() !== 401) {
@@ -155,11 +164,31 @@ for (const vp of VIEWPORTS) {
   );
 
   await page.click('[data-ws="code"]');
+  await page.selectOption('#code-template-select', 'ice_fog_v2x');
+  await page.waitForFunction(
+    () => (window.__teiAppSource && window.__teiAppSource().includes('IMPEDANCE_ICE')),
+    { timeout: 10000 }
+  );
   await page.click('#btn-code-save-acct');
   await page.waitForFunction(
     () => (document.getElementById('code-state')?.textContent || '').includes('saved to account'),
     { timeout: 10000 }
   );
+
+  // DATA dataset replay + p_eq <= 1.05 solar gate
+  await page.click('[data-ws="data"]');
+  await page.selectOption('#data-sample-preset', 'flood_radar');
+  await page.click('#btn-data-load-sample');
+  await page.waitForFunction(
+    () => (document.getElementById('data-rollup')?.textContent || '').includes('cfar-dsp'),
+    { timeout: 10000 }
+  );
+  await page.fill('#data-peq-input', '1.40');
+  await page.waitForFunction(
+    () => (document.getElementById('data-peq-badge')?.textContent || '').includes('CROP GATED'),
+    { timeout: 10000 }
+  );
+  await page.fill('#data-peq-input', '0.94');
 
   // Connect GitHub, Gmail, Dropbox & Custom portal inside Studio PORTALS tab and sync
   await page.click('[data-ws="portals"]');
@@ -189,9 +218,18 @@ for (const vp of VIEWPORTS) {
     { timeout: 10000 }
   );
 
-  // AI tab
+  // AI tab: verify 12 models, joint compute+radio savings, and W0409 guard
   await page.click('[data-ws="ai"]');
   await page.waitForFunction(() => window.__studioAi?.lastEstimate?.tiers?.length === 5, { timeout: 15000 });
+  const aiModelCount = await page.locator('#ai-preset option').count();
+  if (aiModelCount !== 12) {
+    issues.push(`[${cur}] expected 12 model options in #ai-preset, got ${aiModelCount}`);
+  }
+  await page.selectOption('#ai-preset', 'scour_fmcw_radar');
+  await page.waitForFunction(
+    () => window.__studioAi?.lastEstimate?.model_preset === 'scour_fmcw_radar' && window.__studioAi?.lastEstimate?.joint_savings_x > 10,
+    { timeout: 10000 }
+  );
   await page.selectOption('#ai-preset', 'hybnet_cfar_rf');
   await page.uncheck('#ai-cfar');
   await page.waitForFunction(

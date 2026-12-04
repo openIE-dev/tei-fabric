@@ -236,13 +236,227 @@ pub async fn post_invariance_qualify(Json(req): Json<QualifyRequest>) -> Json<Qu
     Json(value)
 }
 
-// ── POST /api/ai/estimate ────────────────────────────────────────────────────
+// ── Model Catalog & POST /api/ai/estimate ────────────────────────────────────
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ModelCatalogEntry {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub modality: &'static str,
+    pub pre_gate: &'static str,
+    pub quantization: &'static str,
+    pub params_m: f64,
+    pub compressed_mb: f64,
+    pub ops_per_infer_g: f64,
+    pub layers: u32,
+    pub min_core: &'static str,
+    pub alert_bytes: u32,
+    pub raw_equiv_kb: f64,
+    pub recommended_brick: &'static str,
+}
+
+pub fn model_catalog() -> Vec<ModelCatalogEntry> {
+    vec![
+        ModelCatalogEntry {
+            id: "sentinel_kws_submw",
+            name: "Acoustic & Axle-Vibration Wake Sentinel (Zero-FP)",
+            modality: "Sub-mW Sentinels",
+            pre_gate: "61 pJ correlator",
+            quantization: "Q16 / 0-FP",
+            params_m: 0.12,
+            compressed_mb: 0.018,
+            ops_per_infer_g: 0.002,
+            layers: 4,
+            min_core: "TE-Core C0 Nano",
+            alert_bytes: 48,
+            raw_equiv_kb: 32.0,
+            recommended_brick: "ice_fog_v2x",
+        },
+        ModelCatalogEntry {
+            id: "sentinel_ice_zfp",
+            name: "Roadway Surface Ice & Frost Impedance Classifier",
+            modality: "Sub-mW Sentinels",
+            pre_gate: "nW impedance threshold",
+            quantization: "Q16 Fixed-Point",
+            params_m: 0.08,
+            compressed_mb: 0.014,
+            ops_per_infer_g: 0.0012,
+            layers: 3,
+            min_core: "TE-Core C0 Nano",
+            alert_bytes: 48,
+            raw_equiv_kb: 18.0,
+            recommended_brick: "ice_fog_v2x",
+        },
+        ModelCatalogEntry {
+            id: "bistatic_tag_demod",
+            name: "Bistatic Coherent Backscatter Demodulator (260 m Tag)",
+            modality: "Sub-mW Sentinels",
+            pre_gate: "Structure-only preamble",
+            quantization: "Q16 Matched",
+            params_m: 0.05,
+            compressed_mb: 0.012,
+            ops_per_infer_g: 0.0008,
+            layers: 3,
+            min_core: "TE-Core C0 Nano",
+            alert_bytes: 48,
+            raw_equiv_kb: 24.0,
+            recommended_brick: "wildfire_sentinel",
+        },
+        ModelCatalogEntry {
+            id: "hybnet_cfar_rf",
+            name: "HybNet Deterministic-First RF Classifier (CFAR Gated)",
+            modality: "Radar & RF",
+            pre_gate: "CFAR + 61 pJ matched filter",
+            quantization: "INT4 / ExactQ16",
+            params_m: 0.42,
+            compressed_mb: 0.028,
+            ops_per_infer_g: 0.012,
+            layers: 6,
+            min_core: "TE-Core C1 Micro",
+            alert_bytes: 48,
+            raw_equiv_kb: 256.0,
+            recommended_brick: "gobox_atak_relay",
+        },
+        ModelCatalogEntry {
+            id: "scour_fmcw_radar",
+            name: "Zero-PII 60/77 GHz FMCW Bridge Scour & Velocity Tracker",
+            modality: "Radar & RF",
+            pre_gate: "Range-Doppler CFAR",
+            quantization: "INT8 / ExactButterflyQ16",
+            params_m: 1.8,
+            compressed_mb: 0.14,
+            ops_per_infer_g: 0.085,
+            layers: 8,
+            min_core: "TE-Core C1 Micro",
+            alert_bytes: 48,
+            raw_equiv_kb: 640.0,
+            recommended_brick: "flood_scour_radar",
+        },
+        ModelCatalogEntry {
+            id: "hydro_acoustic_ais",
+            name: "Subsea Acoustic Vessel AIS & Tsunami Pressure Triage",
+            modality: "Maritime & Subsea",
+            pre_gate: "Matched chirp detector",
+            quantization: "Q16 / INT8",
+            params_m: 2.1,
+            compressed_mb: 0.19,
+            ops_per_infer_g: 0.11,
+            layers: 8,
+            min_core: "TE-Core C2 Standard",
+            alert_bytes: 48,
+            raw_equiv_kb: 512.0,
+            recommended_brick: "buoy_subsea_crossing",
+        },
+        ModelCatalogEntry {
+            id: "comp_beam_scheduler",
+            name: "Wideband CoMP Cooperative Nulling & Interference Scheduler",
+            modality: "Radar & RF",
+            pre_gate: "Eigen-residual CFAR",
+            quantization: "Q16 ExactButterfly",
+            params_m: 12.0,
+            compressed_mb: 0.72,
+            ops_per_infer_g: 0.62,
+            layers: 10,
+            min_core: "TE-Core C2 Standard",
+            alert_bytes: 48,
+            raw_equiv_kb: 1024.0,
+            recommended_brick: "gobox_atak_relay",
+        },
+        ModelCatalogEntry {
+            id: "wildfire_plume_lwir",
+            name: "Dual-Band LWIR Thermal + Smoke Plume Ignition Triage",
+            modality: "Vision & LWIR",
+            pre_gate: "Hotspot dT threshold",
+            quantization: "Block64 INT4",
+            params_m: 6.4,
+            compressed_mb: 0.85,
+            ops_per_infer_g: 0.55,
+            layers: 14,
+            min_core: "TE-Core C2 Standard",
+            alert_bytes: 48,
+            raw_equiv_kb: 1536.0,
+            recommended_brick: "wildfire_sentinel",
+        },
+        ModelCatalogEntry {
+            id: "micro_vision_int4",
+            name: "Corridor Intersection Micro-Vision (Block64 INT4)",
+            modality: "Vision & LWIR",
+            pre_gate: "Event / radar wake",
+            quantization: "Block64 INT4",
+            params_m: 3.2,
+            compressed_mb: 1.6,
+            ops_per_infer_g: 0.45,
+            layers: 12,
+            min_core: "TE-Core C2 Standard",
+            alert_bytes: 48,
+            raw_equiv_kb: 1200.0,
+            recommended_brick: "ice_fog_v2x",
+        },
+        ModelCatalogEntry {
+            id: "atak_voice_cot",
+            name: "Offline Tactical Voice-to-CoT XML Extraction Model",
+            modality: "Compact Voice/CoT",
+            pre_gate: "VAD energy + syllable lock",
+            quantization: "Block64 Ternary",
+            params_m: 180.0,
+            compressed_mb: 11.4,
+            ops_per_infer_g: 0.38,
+            layers: 16,
+            min_core: "TE-Core C3 Pro",
+            alert_bytes: 48,
+            raw_equiv_kb: 320.0,
+            recommended_brick: "gobox_atak_relay",
+        },
+        ModelCatalogEntry {
+            id: "orbit_eo_sar_screen",
+            name: "Orbital Hex Tile EO/SAR Maritime & Fire Swath Screener",
+            modality: "Reasoning & Orbit",
+            pre_gate: "Cloud-mask + CFAR",
+            quantization: "Block64 0.461 BPW",
+            params_m: 340.0,
+            compressed_mb: 24.5,
+            ops_per_infer_g: 1.15,
+            layers: 20,
+            min_core: "TE-Core C3 Pro",
+            alert_bytes: 48,
+            raw_equiv_kb: 65536.0,
+            recommended_brick: "buoy_subsea_crossing",
+        },
+        ModelCatalogEntry {
+            id: "bonsai_1_7b",
+            name: "Bonsai-1.7B Ternary Block64 LLM (0.461 BPW)",
+            modality: "Reasoning & Orbit",
+            pre_gate: "Triggered incident triage",
+            quantization: "Block64 0.461 BPW",
+            params_m: 1700.0,
+            compressed_mb: 98.0,
+            ops_per_infer_g: 1.8,
+            layers: 24,
+            min_core: "TE-Core C3 Pro",
+            alert_bytes: 48,
+            raw_equiv_kb: 2048.0,
+            recommended_brick: "gobox_atak_relay",
+        },
+    ]
+}
+
+pub async fn get_models_catalog() -> Json<serde_json::Value> {
+    let models = model_catalog();
+    Json(serde_json::json!({
+        "ok": true,
+        "count": models.len(),
+        "models": models,
+    }))
+}
 
 fn default_model_preset() -> String {
     "bonsai_1_7b".to_string()
 }
 fn default_duty_hz() -> f64 {
     1.0
+}
+fn default_downlink_medium() -> String {
+    "subghz_48b".to_string()
 }
 
 #[derive(Debug, Deserialize)]
@@ -259,6 +473,8 @@ pub struct AiEstimateRequest {
     pub crypto_profile: String,
     #[serde(default = "default_duty_hz")]
     pub duty_hz: f64,
+    #[serde(default = "default_downlink_medium")]
+    pub downlink_medium: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -268,8 +484,10 @@ pub struct AiTierEstimate {
     pub peak_tops: f64,
     pub sentinel_power: String,
     pub fits_memory: bool,
+    pub ram_utilization_pct: f64,
     pub latency_ms: f64,
     pub energy_per_infer_mj: f64,
+    pub total_cycle_mj: f64,
     pub avg_power_mw: f64,
     pub min_power_state: String,
     pub h_proc: u8,
@@ -281,10 +499,21 @@ pub struct AiEstimateResponse {
     pub ok: bool,
     pub model_preset: String,
     pub model_name: String,
+    pub modality: String,
+    pub pre_gate: String,
+    pub quantization: String,
+    pub recommended_brick: String,
     pub params_m: f64,
     pub compressed_mb: f64,
     pub layers: u32,
     pub op_reduction_x: f64,
+    pub downlink_medium: String,
+    pub alert_bytes: u32,
+    pub raw_equiv_kb: f64,
+    pub radio_tx_mj: f64,
+    pub raw_stream_mj: f64,
+    pub joint_savings_x: f64,
+    pub impulse_pipeline: Vec<String>,
     pub crypto_profile: String,
     pub crypto_wire_byte: u8,
     pub crypto_suite: String,
@@ -296,56 +525,20 @@ pub struct AiEstimateResponse {
 pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
     let profile = CryptoProfile::from_name(&req.crypto_profile);
     let duty = req.duty_hz.clamp(0.01, 100.0);
+    let catalog = model_catalog();
+    let entry = catalog
+        .iter()
+        .find(|m| m.id == req.model_preset)
+        .unwrap_or_else(|| catalog.last().expect("catalog non-empty"));
 
-    let (preset_key, model_name, def_params, def_mb, layers, def_gops) =
-        match req.model_preset.as_str() {
-            "hybnet_cfar_rf" => (
-                "hybnet_cfar_rf",
-                "HybNet Deterministic-First RF Classifier (CFAR Gated)",
-                0.42,
-                0.028,
-                6u32,
-                0.012,
-            ),
-            "micro_vision_int4" => (
-                "micro_vision_int4",
-                "Corridor Intersection Micro-Vision (Block64 INT4)",
-                3.2,
-                1.6,
-                12u32,
-                0.45,
-            ),
-            "sentinel_kws_submw" => (
-                "sentinel_kws_submw",
-                "Acoustic & Axle-Vibration Wake Sentinel (Zero-FP)",
-                0.12,
-                0.018,
-                4u32,
-                0.002,
-            ),
-            _ => (
-                "bonsai_1_7b",
-                "Bonsai-1.7B Ternary Block64 LLM (0.461 BPW)",
-                1700.0,
-                98.0,
-                24u32,
-                1.8,
-            ),
-        };
-
-    let params_m = req.params_m.unwrap_or(def_params).max(0.01);
+    let preset_key = entry.id;
+    let params_m = req.params_m.unwrap_or(entry.params_m).max(0.01);
     let compressed_mb = if req.params_m.is_some() {
-        (params_m * 0.461 / 8.0).max(0.015)
+        (params_m * 0.461 / 8.0).max(0.012)
     } else {
-        def_mb
+        entry.compressed_mb
     };
-    let ops_g = req.ops_per_infer_g.unwrap_or(def_gops).max(0.0005);
-    // ExactButterflyQ16 cuts dense butterfly ops 227.6x cleanly on structured layers
-    let effective_gops = if preset_key == "bonsai_1_7b" {
-        ops_g
-    } else {
-        ops_g
-    };
+    let ops_g = req.ops_per_infer_g.unwrap_or(entry.ops_per_infer_g).max(0.0005);
 
     let mut warnings = Vec::new();
     if preset_key == "hybnet_cfar_rf" && !req.cfar_gate {
@@ -353,6 +546,22 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
             "W0409: Unconditional neural RF detector (~140 uJ) violates [rev-battery] deterministic-first rule; enable CFAR gate so AWGN stays on 61 pJ correlator".to_string(),
         );
     }
+
+    let medium = req.downlink_medium.as_str();
+    let raw_stream_mj = entry.raw_equiv_kb * 8192.0 * 0.0008;
+    let (radio_tx_mj, downlink_bytes) = match medium {
+        "halow_48b" => (0.048, entry.alert_bytes),
+        "bistatic_tag" => (0.0008, entry.alert_bytes),
+        "orbit_pass" => (0.64, entry.alert_bytes),
+        "raw_stream_antipattern" => {
+            warnings.push(format!(
+                "W0410: Raw-stream uplink ({:.0} KB/event = {:.1} mJ/event) bypasses edge compression; emit a 48-byte Brick frame instead",
+                entry.raw_equiv_kb, raw_stream_mj
+            ));
+            (raw_stream_mj, (entry.raw_equiv_kb * 1024.0) as u32)
+        }
+        _ => (0.32, entry.alert_bytes),
+    };
 
     // Vendor-agnostic TE-Core tiers: (id, ram_mb, tops, pj_per_op, sentinel_mw, sentinel_desc, power_state)
     let tier_specs = [
@@ -364,21 +573,29 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
     ];
 
     let mut tiers = Vec::with_capacity(tier_specs.len());
+    let mut best_fit_cycle_mj: Option<f64> = None;
     for (id, ram_mb, tops, pj_per_op, base_mw, sent_desc, pstate) in tier_specs {
         let fits = compressed_mb <= ram_mb * 0.85;
-        let latency_ms = (effective_gops / tops) * 1000.0;
-        let raw_energy_mj = effective_gops * pj_per_op; // 1 G-op * 1 pJ/op = 1 mJ
+        let ram_utilization_pct = ((compressed_mb / ram_mb) * 100.0 * 10.0).round() / 10.0;
+        let latency_ms = (ops_g / tops) * 1000.0;
+        let raw_energy_mj = ops_g * pj_per_op; // 1 G-op * 1 pJ/op = 1 mJ
         let gated_energy_mj = if preset_key == "hybnet_cfar_rf" && req.cfar_gate {
             // 95% of frames terminate at 61 pJ matched filter; 5% invoke neural RF equalizer (~0.14 mJ)
             0.05 * 0.14 + 0.95 * 6.1e-8
         } else {
             raw_energy_mj
         };
-        let avg_power_mw = base_mw + gated_energy_mj * duty;
+        let total_cycle_mj = gated_energy_mj + radio_tx_mj;
+        if fits && best_fit_cycle_mj.is_none() {
+            best_fit_cycle_mj = Some(total_cycle_mj);
+        }
+        let avg_power_mw = base_mw + total_cycle_mj * duty;
         let verdict = if !fits {
             "OVER_RAM"
         } else if preset_key == "hybnet_cfar_rf" && !req.cfar_gate {
             "CFAR_GATE_WARN"
+        } else if medium == "raw_stream_antipattern" {
+            "RAW_TX_WARN"
         } else {
             "PASS"
         };
@@ -389,8 +606,10 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
             peak_tops: tops,
             sentinel_power: sent_desc.to_string(),
             fits_memory: fits,
+            ram_utilization_pct,
             latency_ms: (latency_ms * 100.0).round() / 100.0,
             energy_per_infer_mj: (gated_energy_mj * 1000.0).round() / 1000.0,
+            total_cycle_mj: (total_cycle_mj * 1000.0).round() / 1000.0,
             avg_power_mw: (avg_power_mw * 1000.0).round() / 1000.0,
             min_power_state: pstate.to_string(),
             h_proc: 0,
@@ -398,19 +617,40 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
         });
     }
 
+    let ref_cycle = best_fit_cycle_mj.unwrap_or(1.0).max(0.0001);
+    let joint_savings_x = ((raw_stream_mj / ref_cycle) * 10.0).round() / 10.0;
+    let impulse_pipeline = vec![
+        format!("1. Deterministic Pre-Gate ({})", entry.pre_gate),
+        format!("2. Integer / ExactButterfly DSP ({}, H_proc = 0)", entry.quantization),
+        format!("3. Lowered #![no_std] Kernel ({} layers, {:.3} MB)", entry.layers, compressed_mb),
+        format!("4. Signed Frame Dispatch ({} B via {})", downlink_bytes, if medium == "raw_stream_antipattern" { "RAW STREAM" } else { medium }),
+    ];
+
     AiEstimateResponse {
         ok: true,
         model_preset: preset_key.to_string(),
-        model_name: model_name.to_string(),
+        model_name: entry.name.to_string(),
+        modality: entry.modality.to_string(),
+        pre_gate: entry.pre_gate.to_string(),
+        quantization: entry.quantization.to_string(),
+        recommended_brick: entry.recommended_brick.to_string(),
         params_m,
         compressed_mb: (compressed_mb * 1000.0).round() / 1000.0,
-        layers,
+        layers: entry.layers,
         op_reduction_x: 227.6,
+        downlink_medium: medium.to_string(),
+        alert_bytes: downlink_bytes,
+        raw_equiv_kb: entry.raw_equiv_kb,
+        radio_tx_mj: (radio_tx_mj * 1000.0).round() / 1000.0,
+        raw_stream_mj: (raw_stream_mj * 10.0).round() / 10.0,
+        joint_savings_x,
+        impulse_pipeline,
         crypto_profile: profile.as_str().to_string(),
         crypto_wire_byte: profile.wire_byte(),
         crypto_suite: profile.seal_suite().to_string(),
         sel4_epoch_mux: format!(
-            "seL4 Microkit 2.1.0 PD #37 O(1) Epoch Mux ({layers} layers -> +0 PD growth, 29 passive MCS gates)"
+            "seL4 Microkit 2.1.0 PD #37 O(1) Epoch Mux ({} layers -> +0 PD growth, 29 passive MCS gates)",
+            entry.layers
         ),
         warnings,
         tiers,
@@ -1045,6 +1285,7 @@ mod tests {
             cfar_gate: false,
             crypto_profile: "global".to_string(),
             duty_hz: 1.0,
+            downlink_medium: "subghz_48b".to_string(),
         };
         let res = compute_ai_estimate(&req);
         assert!(res.warnings.iter().any(|w| w.contains("W0409")));
@@ -1057,9 +1298,41 @@ mod tests {
             cfar_gate: true,
             crypto_profile: "eu-cra".to_string(),
             duty_hz: 1.0,
+            downlink_medium: "subghz_48b".to_string(),
         });
         assert_eq!(bonsai.crypto_wire_byte, 0x05);
         assert!(bonsai.warnings.is_empty());
+    }
+
+    #[test]
+    fn model_catalog_has_twelve_entries_and_joint_comms_pricing() {
+        let catalog = model_catalog();
+        assert_eq!(catalog.len(), 12);
+
+        let fmcw = compute_ai_estimate(&AiEstimateRequest {
+            model_preset: "scour_fmcw_radar".to_string(),
+            params_m: None,
+            ops_per_infer_g: None,
+            cfar_gate: true,
+            crypto_profile: "global".to_string(),
+            duty_hz: 2.0,
+            downlink_medium: "subghz_48b".to_string(),
+        });
+        assert_eq!(fmcw.alert_bytes, 48);
+        assert!(fmcw.joint_savings_x > 100.0);
+        assert_eq!(fmcw.impulse_pipeline.len(), 4);
+        assert!(fmcw.warnings.is_empty());
+
+        let raw_bad = compute_ai_estimate(&AiEstimateRequest {
+            model_preset: "scour_fmcw_radar".to_string(),
+            params_m: None,
+            ops_per_infer_g: None,
+            cfar_gate: true,
+            crypto_profile: "global".to_string(),
+            duty_hz: 1.0,
+            downlink_medium: "raw_stream_antipattern".to_string(),
+        });
+        assert!(raw_bad.warnings.iter().any(|w| w.contains("W0410")));
     }
 
     #[test]

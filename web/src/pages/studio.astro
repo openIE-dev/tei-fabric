@@ -89,7 +89,15 @@ import Layout from '../layouts/Layout.astro';
           <div class="glass-card p-4">
             <div class="flex items-center justify-between mb-3">
               <p class="section-label">app.rs — your program on teiOS</p>
-              <div class="flex gap-2 items-center">
+              <div class="flex gap-2 items-center flex-wrap">
+                <select id="code-template-select" aria-label="Starter Cartridge Template" class="bg-black/50 rounded px-2 py-1 font-mono text-[10px] text-brand-white border border-white/15">
+                  <option value="hash_race">Hash Race (Default E1)</option>
+                  <option value="ice_fog_v2x">Black-Ice &amp; Fog V2X Sentinel</option>
+                  <option value="flood_scour_radar">60 GHz Flood &amp; Bridge Scour</option>
+                  <option value="hybnet_cfar_rf">HybNet CFAR RF Equalizer</option>
+                  <option value="buoy_subsea_ais">Buoy Subsea &amp; Acoustic AIS</option>
+                  <option value="wildfire_lwir">Dual-Band LWIR Wildfire Triage</option>
+                </select>
                 <span id="code-state" class="font-mono text-[10px] text-brand-gray uppercase"></span>
                 <button id="btn-code-save-acct" type="button" class="font-mono text-[10px] px-2.5 py-1 rounded border border-brand-cyan/40 text-brand-cyan hover:bg-brand-cyan/10 transition-colors cursor-pointer">Save app.rs to Account</button>
                 <button id="btn-code-reset" class="font-mono text-[10px] text-brand-gray hover:text-brand-light underline decoration-dotted">reset to template</button>
@@ -221,7 +229,7 @@ next backend milestone — honest status, not a dead button).</div>
     <span class="text-brand-light">W3</span> = the teiProbe bridge — one
     drag-drop UF2 turns any $4 Pico into a browser-driven programmer for
     everything else. The full matrix lives in the
-    <a href="https://github.com/openIE-dev/tei-fabric/blob/main/docs/EMBEDDED-TARGETS.md" class="text-brand-amber hover:underline">target catalog</a>.
+    <a href="https://thermoedge.ai/developers/#te-bus" class="text-brand-amber hover:underline">TE-Bus &amp; target pinout specification</a>.
   </p>
 
       </div>
@@ -254,6 +262,23 @@ next backend milestone — honest status, not a dead button).</div>
               <input id="data-filter" type="text" placeholder="filter substrate / source…"
                 class="w-48 bg-black/50 rounded px-2.5 py-1 text-brand-white border border-white/10 text-[11px]" />
             </div>
+          </div>
+
+          <!-- Multimodal Field Dataset Replay Bar -->
+          <div class="bg-black/30 border border-brand-cyan/25 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 font-mono text-[11px]">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-brand-cyan uppercase text-[10px] tracking-wider">Field Dataset Replay</span>
+              <select id="data-sample-preset" class="bg-black/50 rounded px-2.5 py-1 text-brand-white border border-white/10">
+                <option value="highway_ice">Coastal Highway Black-Ice &amp; Axle (Marker + Beacon)</option>
+                <option value="flood_radar">77 GHz Bridge Scour &amp; Creek Surge (Bulb + Marker)</option>
+                <option value="subghz_rf">Sub-960 MHz CFAR Jam &amp; Interference (Span + Go-Box)</option>
+                <option value="subsea_acoustic">Strait Buoy 10-40 kHz Acoustic &amp; Optical</option>
+                <option value="wildfire_lwir">Ridge Dual-Band LWIR Plume &amp; Micro-Weather</option>
+              </select>
+            </div>
+            <button id="btn-data-load-sample" type="button" class="px-3 py-1.5 rounded border border-brand-cyan/40 text-brand-cyan hover:bg-brand-cyan/10 transition-colors cursor-pointer">
+              LOAD FIELD DATASET SAMPLE →
+            </button>
           </div>
 
           <div id="data-stats" class="grid grid-cols-2 md:grid-cols-5 gap-3"></div>
@@ -379,13 +404,30 @@ next backend milestone — honest status, not a dead button).</div>
             </div>
             <button id="btn-open-ck" class="font-mono text-[11px] tracking-wider px-4 py-2 rounded-lg border border-brand-amber/40 text-brand-amber hover:bg-brand-amber/10 transition-colors">OPEN cmd-K</button>
           </div>
-          <div class="grid grid-cols-1 md:grid-cols-4 gap-3 font-mono text-[11px] bg-black/30 border border-white/10 rounded-lg p-4">
-            <label class="text-brand-gray">Model Preset
+          <div class="grid grid-cols-1 md:grid-cols-5 gap-3 font-mono text-[11px] bg-black/30 border border-white/10 rounded-lg p-4">
+            <label class="text-brand-gray md:col-span-2">Model Preset (12 Physical AI Models)
               <select id="ai-preset" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10">
-                <option value="bonsai_1_7b">Bonsai-1.7B Ternary (98 MB Block64)</option>
+                <option value="bonsai_1_7b">Bonsai-1.7B Ternary Block64 LLM (98 MB)</option>
+                <option value="sentinel_kws_submw">Acoustic &amp; Axle Wake Sentinel (18 KB Sub-mW)</option>
+                <option value="sentinel_ice_zfp">Roadway Ice &amp; Frost Impedance (14 KB Q16)</option>
+                <option value="bistatic_tag_demod">Bistatic 260 m Tag Demodulator (12 KB Q16)</option>
                 <option value="hybnet_cfar_rf">HybNet RF Classifier (28 KB + CFAR)</option>
-                <option value="micro_vision_int4">Corridor Micro-Vision (1.6 MB INT4)</option>
-                <option value="sentinel_kws_submw">Acoustic Wake Sentinel (18 KB Sub-mW)</option>
+                <option value="scour_fmcw_radar">60/77 GHz FMCW Bridge Scour (140 KB INT8)</option>
+                <option value="hydro_acoustic_ais">Subsea Acoustic AIS &amp; Pressure (190 KB Q16)</option>
+                <option value="comp_beam_scheduler">Wideband CoMP Beam Scheduler (720 KB Q16)</option>
+                <option value="wildfire_plume_lwir">Dual-Band LWIR Wildfire Triage (850 KB INT4)</option>
+                <option value="micro_vision_int4">Corridor Intersection Micro-Vision (1.6 MB INT4)</option>
+                <option value="atak_voice_cot">Offline Tactical Voice-to-CoT (11.4 MB Ternary)</option>
+                <option value="orbit_eo_sar_screen">Orbital Hex Tile EO/SAR Screener (24.5 MB BPW)</option>
+              </select>
+            </label>
+            <label class="text-brand-gray">Downlink TX Medium
+              <select id="ai-medium" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10">
+                <option value="subghz_48b">Sub-GHz LR-FHSS (48 B alert)</option>
+                <option value="halow_48b">Wi-Fi HaLow (48 B alert)</option>
+                <option value="bistatic_tag">Bistatic Tag Backscatter (48 B)</option>
+                <option value="orbit_pass">LEO Orbit Optical/RF Pass (48 B)</option>
+                <option value="raw_stream_antipattern">Raw Stream Anti-Pattern (W0410)</option>
               </select>
             </label>
             <label class="text-brand-gray">Sovereign CryptoProfile
@@ -397,14 +439,20 @@ next backend milestone — honest status, not a dead button).</div>
                 <option value="eu-cra">0x05 EU CRA SLH-DSA</option>
               </select>
             </label>
-            <label class="flex items-center gap-2 cursor-pointer text-brand-light pt-4">
-              <input id="ai-cfar" type="checkbox" checked class="accent-brand-amber" /> CFAR deterministic-first gate
+            <label class="text-brand-gray">Duty Rate (Hz)
+              <input id="ai-duty" type="number" step="0.5" min="0.1" max="100" value="1.0" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10" />
             </label>
-            <div class="flex items-end">
-              <button id="btn-ai-estimate" class="primary w-full">ESTIMATE ACROSS CORES →</button>
+            <label class="flex items-center gap-2 cursor-pointer text-brand-light md:col-span-3 pt-1">
+              <input id="ai-cfar" type="checkbox" checked class="accent-brand-amber" /> CFAR deterministic-first gate (61 pJ correlator keeps AWGN off neural path)
+            </label>
+            <div class="flex items-center gap-2 md:col-span-2 justify-end">
+              <button id="btn-ai-to-code" type="button" class="px-3 py-2 rounded border border-brand-cyan/40 text-brand-cyan hover:bg-brand-cyan/10 transition-colors cursor-pointer whitespace-nowrap">LOAD IN CODE →</button>
+              <button id="btn-ai-estimate" class="primary whitespace-nowrap">ESTIMATE →</button>
             </div>
           </div>
           <div id="ai-warnings" class="hidden font-mono text-[11px] p-3 rounded border border-red-400/40 bg-red-950/25 text-red-200"></div>
+          <div id="ai-impulse-strip" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-2 font-mono text-[10.5px]"></div>
+          <div id="ai-comms-bar" class="bg-black/30 border border-brand-cyan/25 rounded-lg p-3 font-mono text-[11px] text-brand-light flex flex-wrap items-center justify-between gap-2"></div>
           <div id="ai-meta" class="font-mono text-[11px] text-brand-cyan"></div>
           <div class="overflow-x-auto">
             <table class="w-full text-left font-mono text-[11px]">
@@ -413,7 +461,8 @@ next backend milestone — honest status, not a dead button).</div>
                   <th class="py-2 pr-3">TE-Core Tier</th>
                   <th class="py-2 pr-3">Memory Fit</th>
                   <th class="py-2 pr-3">Latency</th>
-                  <th class="py-2 pr-3">mJ / infer</th>
+                  <th class="py-2 pr-3">Infer (mJ)</th>
+                  <th class="py-2 pr-3">Total Cycle (+TX)</th>
                   <th class="py-2 pr-3">Avg Power</th>
                   <th class="py-2 pr-3">State</th>
                   <th class="py-2">Verdict</th>
@@ -1352,6 +1401,51 @@ $('btn-data-export')?.addEventListener('click', () => {
   a.download = 'teios-ledger-capture.csv'; a.click();
 });
 
+const SAMPLE_DATASETS = {
+  highway_ice: [
+    { substrate: 'correlator-q16', primitive_id: 'ICE_ZFP', cycles: 4200, dma_transfers: 2, adc_samples: 128, accel_invocations: 1, sleep_us: 992000, active_us: 8000, joules: 0.000018, joules_source: 'Measured', p_eq: 0.72 },
+    { substrate: 'npu-int8', primitive_id: 'V2X_FRAME_SEAL', cycles: 19400, dma_transfers: 4, adc_samples: 0, accel_invocations: 1, sleep_us: 985000, active_us: 15000, joules: 0.00014, joules_source: 'Measured', p_eq: 0.89 },
+    { substrate: 'cpu', primitive_id: 'HASH', cycles: 64200, dma_transfers: 0, adc_samples: 0, accel_invocations: 0, sleep_us: 940000, active_us: 60000, joules: 0.0019, joules_source: 'Simulated', p_eq: 1.38 },
+  ],
+  flood_radar: [
+    { substrate: 'cfar-dsp', primitive_id: 'FMCW_FFT', cycles: 11200, dma_transfers: 3, adc_samples: 512, accel_invocations: 1, sleep_us: 970000, active_us: 30000, joules: 0.000095, joules_source: 'Measured', p_eq: 0.79 },
+    { substrate: 'npu-int8', primitive_id: 'SCOUR_TRACK', cycles: 28500, dma_transfers: 4, adc_samples: 512, accel_invocations: 2, sleep_us: 960000, active_us: 40000, joules: 0.00038, joules_source: 'Measured', p_eq: 0.94 },
+    { substrate: 'radio-halow', primitive_id: 'TX_48B', cycles: 9100, dma_transfers: 1, adc_samples: 0, accel_invocations: 0, sleep_us: 991000, active_us: 9000, joules: 0.000048, joules_source: 'Measured', p_eq: 0.84 },
+  ],
+  subghz_rf: [
+    { substrate: 'matched-61pj', primitive_id: 'SAW_CORR', cycles: 980, dma_transfers: 1, adc_samples: 64, accel_invocations: 0, sleep_us: 999000, active_us: 1000, joules: 6.1e-11, joules_source: 'Measured', p_eq: 0.65 },
+    { substrate: 'hybnet-npu', primitive_id: 'CFAR_EQUALIZE', cycles: 18500, dma_transfers: 2, adc_samples: 256, accel_invocations: 1, sleep_us: 988000, active_us: 12000, joules: 0.00014, joules_source: 'Measured', p_eq: 0.92 },
+    { substrate: 'hybnet-npu', primitive_id: 'CFAR_DRIFT_CROP', cycles: 24200, dma_transfers: 3, adc_samples: 512, accel_invocations: 1, sleep_us: 982000, active_us: 18000, joules: 0.00021, joules_source: 'Measured', p_eq: 1.44 },
+  ],
+  subsea_acoustic: [
+    { substrate: 'chirp-corr', primitive_id: 'ACOUSTIC_SYNC', cycles: 8400, dma_transfers: 2, adc_samples: 256, accel_invocations: 0, sleep_us: 985000, active_us: 15000, joules: 0.000062, joules_source: 'Measured', p_eq: 0.82 },
+    { substrate: 'npu-q16', primitive_id: 'AIS_CLASS', cycles: 31200, dma_transfers: 3, adc_samples: 256, accel_invocations: 1, sleep_us: 965000, active_us: 35000, joules: 0.00041, joules_source: 'Measured', p_eq: 0.96 },
+  ],
+  wildfire_lwir: [
+    { substrate: 'lwir-thresh', primitive_id: 'HOTSPOT_DT', cycles: 5400, dma_transfers: 2, adc_samples: 1024, accel_invocations: 0, sleep_us: 980000, active_us: 20000, joules: 0.000084, joules_source: 'Measured', p_eq: 0.68 },
+    { substrate: 'block64-int4', primitive_id: 'PLUME_TRIAGE', cycles: 78200, dma_transfers: 6, adc_samples: 2048, accel_invocations: 1, sleep_us: 910000, active_us: 90000, joules: 0.0028, joules_source: 'Measured', p_eq: 0.91 },
+    { substrate: 'radio-subghz', primitive_id: 'TX_48B_PLUME', cycles: 14200, dma_transfers: 1, adc_samples: 0, accel_invocations: 0, sleep_us: 970000, active_us: 30000, joules: 0.00032, joules_source: 'Measured', p_eq: 0.91 },
+  ],
+};
+
+function dataLoadSample(presetKey) {
+  const key = SAMPLE_DATASETS[presetKey] ? presetKey : 'highway_ice';
+  const rows = SAMPLE_DATASETS[key];
+  const peqInput = parseFloat($('data-peq-input')?.value || '0.94') || 0.94;
+  for (const r of rows) {
+    dataCapture({
+      substrate: r.substrate,
+      primitive_id: r.primitive_id,
+      p_eq: Math.max(r.p_eq, peqInput > 1.05 ? peqInput : r.p_eq),
+      ledger: r,
+    });
+  }
+  dataRender();
+}
+$('btn-data-load-sample')?.addEventListener('click', () => {
+  dataLoadSample($('data-sample-preset')?.value || 'highway_ice');
+});
+
 // ── FLEET: thermo-fleetd twin, Lyapunov-gated OTA & issue cards ──────
 let fleetTwinState = null;
 function fleetdBase() {
@@ -1549,8 +1643,10 @@ window.addEventListener('tei-portals-changed', () => {
 // ── AI: TE-Core C0-C4 pre-flash estimator ──────────────────────────────
 async function aiEstimate() {
   const tbody = $('ai-tiers-table'), warnEl = $('ai-warnings'), metaEl = $('ai-meta');
+  const stripEl = $('ai-impulse-strip'), commsEl = $('ai-comms-bar');
   if (!tbody) return;
   try {
+    const duty = parseFloat($('ai-duty')?.value || '1.0') || 1.0;
     const resp = await fetch(`${API_BASE}/api/ai/estimate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1558,6 +1654,8 @@ async function aiEstimate() {
         model_preset: $('ai-preset')?.value || 'bonsai_1_7b',
         cfar_gate: !!$('ai-cfar')?.checked,
         crypto_profile: $('ai-crypto')?.value || 'global',
+        duty_hz: duty,
+        downlink_medium: $('ai-medium')?.value || 'subghz_48b',
       }),
     });
     const d = await resp.json();
@@ -1571,16 +1669,31 @@ async function aiEstimate() {
         warnEl.textContent = '';
       }
     }
+    if (stripEl) {
+      stripEl.innerHTML = (d.impulse_pipeline || []).map((step, i) => `
+        <div class="rounded border border-white/10 bg-black/30 px-2.5 py-2">
+          <div class="text-[9.5px] text-brand-amber uppercase">Stage ${i + 1}</div>
+          <div class="text-brand-light mt-0.5 leading-snug">${step.replace(/^\d+\.\s*/, '')}</div>
+        </div>
+      `).join('');
+    }
+    if (commsEl) {
+      commsEl.innerHTML = `
+        <span>Joint Compute+Comms: <span class="text-brand-amber font-semibold">${d.alert_bytes} B frame</span> (${d.radio_tx_mj} mJ TX via ${d.downlink_medium}) vs <span class="text-brand-gray">raw ${d.raw_equiv_kb} KB stream (${d.raw_stream_mj} mJ)</span></span>
+        <span class="text-brand-green font-semibold">${d.joint_savings_x}x edge compression savings · Brick: ${d.recommended_brick}</span>
+      `;
+    }
     if (metaEl) {
-      metaEl.textContent = `${d.model_name} · ${d.compressed_mb} MB · ${d.op_reduction_x}x ExactButterfly · ${d.sel4_epoch_mux} · wire 0x0${d.crypto_wire_byte} ${d.crypto_profile}`;
+      metaEl.textContent = `${d.model_name} · ${d.modality} · ${d.compressed_mb} MB · ${d.op_reduction_x}x ExactButterfly · ${d.sel4_epoch_mux} · wire 0x0${d.crypto_wire_byte} ${d.crypto_profile}`;
     }
     tbody.innerHTML = (d.tiers || []).map(t => {
-      const cls = t.verdict === 'PASS' ? 'text-brand-green' : (t.verdict === 'CFAR_GATE_WARN' ? 'text-red-300' : 'text-brand-gray');
+      const cls = t.verdict === 'PASS' ? 'text-brand-green' : (t.verdict.includes('WARN') ? 'text-red-300' : 'text-brand-gray');
       return `<tr class="border-b border-white/5 text-brand-light">
         <td class="py-2 pr-3 text-brand-white font-semibold">${t.tier_id}</td>
-        <td class="py-2 pr-3">${t.fits_memory ? 'FIT' : 'OVER'} (${t.envelope_ram_mb} MB)</td>
+        <td class="py-2 pr-3">${t.fits_memory ? 'FIT' : 'OVER'} (${t.ram_utilization_pct}% of ${t.envelope_ram_mb} MB)</td>
         <td class="py-2 pr-3">${t.latency_ms} ms</td>
         <td class="py-2 pr-3">${t.energy_per_infer_mj} mJ</td>
+        <td class="py-2 pr-3 text-brand-cyan">${t.total_cycle_mj} mJ</td>
         <td class="py-2 pr-3">${t.avg_power_mw} mW</td>
         <td class="py-2 pr-3 text-brand-amber">${t.min_power_state}</td>
         <td class="py-2 font-semibold ${cls}">${t.verdict}</td>
@@ -1592,8 +1705,23 @@ async function aiEstimate() {
 }
 $('btn-ai-estimate')?.addEventListener('click', aiEstimate);
 $('ai-preset')?.addEventListener('change', aiEstimate);
+$('ai-medium')?.addEventListener('change', aiEstimate);
+$('ai-duty')?.addEventListener('change', aiEstimate);
 $('ai-cfar')?.addEventListener('change', aiEstimate);
 $('ai-crypto')?.addEventListener('change', aiEstimate);
+$('btn-ai-to-code')?.addEventListener('click', () => {
+  const brick = window.__studioAi?.lastEstimate?.recommended_brick || 'ice_fog_v2x';
+  const map = {
+    ice_fog_v2x: 'ice_fog_v2x',
+    flood_scour_radar: 'flood_scour_radar',
+    gobox_atak_relay: 'hybnet_cfar_rf',
+    buoy_subsea_crossing: 'buoy_subsea_ais',
+    wildfire_sentinel: 'wildfire_lwir',
+  };
+  const tpl = map[brick] || 'ice_fog_v2x';
+  if (typeof window.__teiSetCodeTemplate === 'function') window.__teiSetCodeTemplate(tpl);
+  wsShow('code');
+});
 
 // ── INVARIANCE: live backend H_proc = 0 & RAID qualification ───────────
 async function stQualify() {
@@ -2246,10 +2374,27 @@ Point Studio at a build host with ?api=http://host:9651, or run locally: embedde
   }
 });
 
-// default workspace from hash; CONSOLE is the proof-of-life default.
+// default workspace from query (?ws=&model=&template=&dataset=) or hash; CONSOLE is default.
 // hashchange covers same-document navigation (back/forward, deep links).
 const bootStudioWorkspace = () => {
-  wsShow((location.hash || '#console').slice(1));
+  const sp = new URLSearchParams(location.search);
+  const qModel = sp.get('model');
+  if (qModel && $('ai-preset')) {
+    const hasOpt = Array.from($('ai-preset').options).some(o => o.value === qModel);
+    if (hasOpt) $('ai-preset').value = qModel;
+  }
+  const qTpl = sp.get('template');
+  if (qTpl && typeof window.__teiSetCodeTemplate === 'function') {
+    window.__teiSetCodeTemplate(qTpl);
+  }
+  const qData = sp.get('dataset');
+  if (qData && $('data-sample-preset')) {
+    const hasDs = Array.from($('data-sample-preset').options).some(o => o.value === qData);
+    if (hasDs) $('data-sample-preset').value = qData;
+    dataLoadSample(qData);
+  }
+  const initialWs = sp.get('ws') || (location.hash ? location.hash.slice(1) : 'console');
+  wsShow(initialWs);
   resize();
   if (window.__teiCodeView) {
     try { window.__teiCodeView.requestMeasure(); } catch (_) {}
@@ -2269,7 +2414,8 @@ import { EditorView, basicSetup } from 'codemirror';
 import { rust } from '@codemirror/lang-rust';
 import { EditorState } from '@codemirror/state';
 
-const TEMPLATE = `//! your app on teiOS — scheduled, ledgered, dispatched.
+const TEMPLATES = {
+  hash_race: `//! your app on teiOS — scheduled, ledgered, dispatched.
 //!
 //! This is the E1 demo app: race CRC32 over a 64 KiB buffer on every
 //! substrate the board has, price both from the cost table, dispatch
@@ -2293,7 +2439,89 @@ async fn main(mut tei: app::Tei) {
         tei.sleep_ms(1000).await;
     }
 }
-`;
+`,
+  ice_fog_v2x: `//! Corridor Roadway Black-Ice, Fog & C-V2X Sentinel Cartridge (#![no_std])
+use teios::{app, Primitive, State, Frame48};
+
+#[app::main]
+async fn main(mut tei: app::Tei) {
+    loop {
+        let zfp = tei.run_on("q16-correlator", Primitive::IMPEDANCE_ICE, &[]).await;
+        if zfp.score_q16 > 0x4000 && tei.power_state() != State::S0_SURVIVE {
+            let pkt: Frame48 = tei.seal_brick_48b("ice_fog_v2x", zfp.score_q16);
+            tei.send_pareto(&pkt, "subghz_halow_v2x").await;
+        }
+        tei.sleep_ms(5000).await;
+    }
+}
+`,
+  flood_scour_radar: `//! Zero-PII 60/77 GHz FMCW Bridge Scour & Flood Stage Cartridge (#![no_std])
+use teios::{app, Primitive, Frame48};
+
+#[app::main]
+async fn main(mut tei: app::Tei) {
+    loop {
+        let cfar = tei.run_on("cfar-dsp", Primitive::RANGE_DOPPLER_FFT, &[]).await;
+        if cfar.anomaly_flag {
+            let track = tei.run_on("npu-q16", Primitive::SCOUR_TRACK, &cfar.peaks).await;
+            let pkt: Frame48 = tei.seal_brick_48b("flood_scour_radar", track.depth_mm);
+            tei.send_pareto(&pkt, "halow_subghz").await;
+        }
+        tei.sleep_ms(2000).await;
+    }
+}
+`,
+  hybnet_cfar_rf: `//! Deterministic-First CFAR Gated HybNet RF Interference Equalizer (#![no_std])
+use teios::{app, Primitive, Frame48};
+
+#[app::main]
+async fn main(mut tei: app::Tei) {
+    loop {
+        // AWGN terminates cleanly on the 61 pJ fixed-channel matched filter
+        let sync = tei.run_on("matched-61pj", Primitive::FIXED_SUB960_SYNC, &[]).await;
+        if sync.non_gaussian_cfar_trigger {
+            let eq = tei.run_on("npu-int4", Primitive::HYBNET_DEMAP, &sync.iq).await;
+            let pkt: Frame48 = tei.seal_brick_48b("gobox_atak_relay", eq.sinr_q16);
+            tei.send_pareto(&pkt, "subghz_orbit").await;
+        }
+        tei.sleep_ms(250).await;
+    }
+}
+`,
+  buoy_subsea_ais: `//! Harbor Buoy 10-40 kHz Acoustic & 470 nm Subsea Bridge Cartridge (#![no_std])
+use teios::{app, Primitive, Frame48};
+
+#[app::main]
+async fn main(mut tei: app::Tei) {
+    loop {
+        let chirp = tei.run_on("chirp-corr", Primitive::HYDRO_CHIRP, &[]).await;
+        let cls = tei.run_on("npu-q16", Primitive::VESSEL_ACOUSTIC_AIS, &chirp.buf).await;
+        if cls.confidence_q16 > 0xB000 || tei.solar_surplus_open() {
+            let pkt: Frame48 = tei.seal_brick_48b("buoy_subsea_crossing", cls.class_id);
+            tei.send_pareto(&pkt, "acoustic_leo_pass").await;
+        }
+        tei.sleep_ms(4000).await;
+    }
+}
+`,
+  wildfire_lwir: `//! Dual-Band LWIR Thermal + Smoke Plume Ignition Sentinel (#![no_std])
+use teios::{app, Primitive, Frame48};
+
+#[app::main]
+async fn main(mut tei: app::Tei) {
+    loop {
+        let dt = tei.run_on("lwir-thresh", Primitive::THERMAL_GRADIENT, &[]).await;
+        if dt.delta_k_q8 > 14 {
+            let plume = tei.run_on("block64-int4", Primitive::PLUME_CLASSIFY, &dt.roi).await;
+            let pkt: Frame48 = tei.seal_brick_48b("wildfire_sentinel", plume.bearing_deg);
+            tei.send_pareto(&pkt, "subghz_orbit").await;
+        }
+        tei.sleep_ms(3000).await;
+    }
+}
+`,
+};
+const TEMPLATE = TEMPLATES.hash_race;
 const KEY = 'teios-app-src-v0';
 const saved = localStorage.getItem(KEY);
 const startDoc = saved ?? TEMPLATE;
@@ -2324,6 +2552,15 @@ const view = new EditorView({
 // expose live source to the BUILD tab (these are separate module scripts)
 window.__teiCodeView = view;
 window.__teiAppSource = () => view.state.doc.toString();
+window.__teiSetCodeTemplate = (name) => {
+  const next = TEMPLATES[name] || TEMPLATES.hash_race;
+  const sel = document.getElementById('code-template-select');
+  if (sel && TEMPLATES[name]) sel.value = name;
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } });
+};
+document.getElementById('code-template-select')?.addEventListener('change', (e) => {
+  window.__teiSetCodeTemplate(e.target.value);
+});
 window.__teiCodeModified = startDoc !== TEMPLATE;
 const st = document.getElementById('code-state');
 if (st) st.textContent = window.__teiCodeModified ? 'modified — builds via forge service' : 'template — maps to shipped image';

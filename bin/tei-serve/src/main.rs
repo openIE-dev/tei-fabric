@@ -1424,6 +1424,7 @@ pub(crate) fn build_router(state: AppState) -> Router {
 
     Router::new()
         .route("/health", get(health))
+        .route("/api/models/catalog", get(corridor::get_models_catalog))
         .route("/api/auth/session", get(auth::get_auth_session))
         .route("/api/auth/passkey/start", post(auth::post_passkey_start))
         .route("/api/auth/passkey/finish", post(auth::post_passkey_finish))
