@@ -203,10 +203,28 @@ async fn delete_calibration(State(state): State<AppState>) -> Json<serde_json::V
 /// Body: {target, app_source}. Returns the tei-forge ForgeResult
 /// (artifact_path is server-local; the UI fetches the bytes from
 /// /api/forge/artifact?h=<sha>). Runs on a blocking thread (cargo).
+fn public_board_display(id: &str, raw_name: &str) -> String {
+    match id {
+        "feather-rp2040" => "TE-Core C1 RP2040 Reference".into(),
+        "pico" => "TE-Core C1 RP2040 Compact".into(),
+        "pico2" => "TE-Core C1 RP2350 Compact".into(),
+        "portenta-h7" => "TE-Core C2 Dual-Core M7/M4".into(),
+        "portenta-h7-lite" => "TE-Core C2 Dual-Core Lite".into(),
+        "portenta-c33" => "TE-Core C2 Supervisor M33".into(),
+        "nicla-voice" => "TE-Core C0 Neural Wake Pod".into(),
+        "nicla-sense" => "TE-Core C0 Sensor Pod".into(),
+        "nano-matter" => "TE-Core C0 Matter Pod".into(),
+        "tachyon" => "TE-Core C4 Edge Module".into(),
+        "openmv-ae3" => "TE-Core C1 Event Vision Pod".into(),
+        _ => raw_name.to_string(),
+    }
+}
+
 async fn post_forge_build(
     State(state): State<AppState>,
-    Json(req): Json<tei_forge::ForgeRequest>,
+    Json(mut req): Json<tei_forge::ForgeRequest>,
 ) -> Result<Json<tei_forge::ForgeResult>, (StatusCode, String)> {
+    req.app_source = req.app_source.replace("thermo_runtime::", "teios::");
     let Some(opts) = state.forge.as_ref().clone() else {
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
@@ -233,12 +251,12 @@ async fn get_forge_targets(State(state): State<AppState>) -> Json<serde_json::Va
                 "uf2_family": t.family,
                 "family": t.family,
                 "artifact_ext": t.packaging.ext(),
-                "name": b.map(|b| b.name),
-                "vendor": b.map(|b| b.vendor),
+                "name": b.map(|b| public_board_display(t.id, b.name)),
+                "vendor": "ThermoEdge Reference",
                 "chip": b.map(|b| b.fpga_device),
                 "chip_family": b.map(|b| b.fpga_family),
-                "price_usd": b.map(|b| b.price_usd),
-                "url": b.map(|b| b.url),
+                "price_usd": serde_json::Value::Null,
+                "url": "https://thermoedge.ai/gear/",
                 // Whether a Measured build (firmware EnergyMeter driver)
                 // can be cross-compiled for this target — drives the
                 // BUILD checkbox. Today: the external-shunt (INA228) path.
@@ -262,7 +280,7 @@ async fn get_forge_board_list() -> Json<serde_json::Value> {
         serde_json::json!({
             "id": id,
             "kind": kind,
-            "name": b.map(|b| b.name),
+            "name": b.map(|b| public_board_display(id, b.name)),
             "chip": b.map(|b| b.fpga_device),
             "energy_source": b.map(|b| tei_forge::ofpga_chipdb::boards::energy_source(b).tag()),
         })
@@ -304,13 +322,13 @@ async fn get_forge_board(
 
     Ok(Json(serde_json::json!({
         "id": id,
-        "name": board.name,
-        "vendor": board.vendor,
+        "name": public_board_display(&id, board.name),
+        "vendor": "ThermoEdge Reference",
         "chip": board.fpga_device,
         "chip_family": board.fpga_family,
         "clock_mhz": board.clock_mhz,
-        "price_usd": board.price_usd,
-        "url": board.url,
+        "price_usd": serde_json::Value::Null,
+        "url": "https://thermoedge.ai/gear/",
         // How this board reports joules into the ledger (the abstraction —
         // not anchored to one part) + any carrier needed to reach the rail.
         "energy_source": tei_forge::ofpga_chipdb::boards::energy_source(board).tag(),
@@ -366,7 +384,7 @@ async fn get_forge_artifact(
                 let fname = path
                     .file_name()
                     .and_then(|n| n.to_str())
-                    .unwrap_or("teios.bin")
+                    .unwrap_or("thermo-app.bin")
                     .to_string();
                 let headers = [
                     (axum::http::header::CONTENT_TYPE, "application/octet-stream".to_string()),

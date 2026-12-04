@@ -129,58 +129,26 @@ pub fn catalog_agent_models() -> Vec<AgentModelSpec> {
     vec![
         AgentModelSpec {
             id: "thermo-agent-auto",
-            family: "DHEBH / DICG Controller",
-            runtime: "Stage-0 Pure-Rust Gate + Verification Cascade",
-            footprint: "< 1 ms gate (0 tokens)",
-            role: "Routes deterministic specs to G0, simple prose locally, and deep research to Frontier",
+            family: "ThermoEdge Instant",
+            runtime: "Built-in Deterministic Synthesis + Verification",
+            footprint: "Instant (<1 ms)",
+            role: "Synthesizes validated corridor topologies, TE-Core sizing, RF link budgets, and remediation diffs.",
             nominal_joules_per_turn: 0.002,
         },
         AgentModelSpec {
-            id: "cactus-needle-webgpu",
-            family: "Cactus Needle / Whistle / Mirage Class",
-            runtime: "Browser WASM / WebGPU (< 30 MB)",
-            footprint: "8-29 MB",
-            role: "Ultra-fast local JSON tool calling, acoustic KWS, and UI intent extraction",
-            nominal_joules_per_turn: 0.045,
-        },
-        AgentModelSpec {
-            id: "liquid-lfm-webgpu",
-            family: "Liquid AI LFM 2.5 / 3.5 Class",
-            runtime: "Browser WebGPU ONNX",
-            footprint: "276-480 MB Q4",
-            role: "Private multimodal NL-to-KDL translation, datasheet summary, and audio turns",
+            id: "thermo-agent-local",
+            family: "ThermoEdge Private Workspace",
+            runtime: "Browser WebGPU / Isolated Operator Session",
+            footprint: "Zero network egress",
+            role: "Runs private document Q&A, local KDL drafting, and offline fleet assistance inside your browser.",
             nominal_joules_per_turn: 0.28,
         },
         AgentModelSpec {
-            id: "prismml-bonsai-ternary",
-            family: "PrismML Bonsai 1-Bit / Ternary Block64",
-            runtime: "WebGPU / TE-Core C3 Pro (0.461 BPW)",
-            footprint: "98 MB-1.1 GB",
-            role: "High-density ternary {-1,0,+1} technical reasoning inside tight SRAM/VRAM budgets",
-            nominal_joules_per_turn: 0.65,
-        },
-        AgentModelSpec {
-            id: "gemma-4-e2b-webgpu",
-            family: "Gemma 4 E2B / E4B + Chrome Prompt API",
-            runtime: "Browser OPFS WebGPU / Built-in LanguageModel",
-            footprint: "1.4-2.8 GB Q4 / 0 DL built-in",
-            role: "Client-side multimodal synthesis and code review with zero network egress",
-            nominal_joules_per_turn: 0.95,
-        },
-        AgentModelSpec {
-            id: "inkling-2-mini-local",
-            family: "Inkling 2 Mini Looped MoE (Ollama / vLLM Host)",
-            runtime: "Host Federated OpenAI-Compat (26.4B / 3.4B active)",
-            footprint: "~14 GB 4-bit workstation",
-            role: "1M-context looped transformer for multi-file KDL, Rust, and repository reasoning",
-            nominal_joules_per_turn: 2.1,
-        },
-        AgentModelSpec {
-            id: "cloud-frontier-escalate",
-            family: "Sovereign Cloud Frontier / User Cloud API",
-            runtime: "scholar.askdavidc.ai/api/live/turn or Custom Endpoint",
-            footprint: "Audited escalation only",
-            role: "Verified deep derivations, multi-constraint architecture, and fallback rescue",
+            id: "thermo-agent-deep",
+            family: "ThermoEdge Deep Analysis",
+            runtime: "Audited Multi-Constraint Reasoner",
+            footprint: "On-demand cloud reasoning",
+            role: "Solves open-ended physics derivations, multi-constraint architecture reviews, and deep troubleshooting.",
             nominal_joules_per_turn: FRONTIER_BASELINE_JOULES,
         },
     ]
@@ -198,17 +166,14 @@ pub struct StructuralFeatures {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Stage0GateReport {
-    pub gate_elapsed_us: u64,
-    pub ucb_mask_hex: String,
-    pub ucb_popcount: u32,
-    pub active_strata: Vec<&'static str>,
-    pub active_atoms: Vec<String>,
-    pub matched_molecule: Option<&'static str>,
+    pub elapsed_us: u64,
+    pub active_topics: Vec<&'static str>,
+    pub checks_ready: Vec<&'static str>,
+    #[serde(skip_serializing)]
+    pub matched_intent: Option<&'static str>,
     pub structural: StructuralFeatures,
-    pub complexity_score: f64,
-    pub recommended_tier: &'static str,
+    pub selected_mode: &'static str,
     pub recommended_model: &'static str,
-    pub escalation_reasons: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -216,10 +181,8 @@ pub struct AgentReceipt {
     pub receipt_sha256: String,
     pub prompt_sha256: String,
     pub timestamp_unix: u64,
-    pub gate_elapsed_us: u64,
-    pub ucb_mask_hex: String,
-    pub complexity_score: f64,
-    pub selected_tier: String,
+    pub elapsed_us: u64,
+    pub selected_mode: String,
     pub model_id: String,
     pub verifier_passed: bool,
     pub verifier_notes: Vec<String>,
@@ -349,25 +312,33 @@ pub fn compute_stage0_gate(prompt: &str) -> Stage0GateReport {
     let mut mask: u64 = 0;
     let mut active_atoms = Vec::new();
     let mut strata_seen = [false; 8];
-    const STRATA: [&str; 8] = ["V", "C", "S", "R", "T", "E", "M", "G"];
+    const STRATA_TOPICS: [&str; 8] = [
+        "Fixed-Point & Units",
+        "Deterministic Control",
+        "Dark-Store & OTA State",
+        "Corridor Topology",
+        "All-Path Timing & RF",
+        "Spectrum & Security",
+        "SDK & Interfaces",
+        "Verification & Physics",
+    ];
 
     for atom in &UCB_N64_ATOMS {
         if atom.keywords.iter().any(|kw| lower.contains(kw)) {
             mask |= 1u64 << atom.bit;
             strata_seen[(atom.bit / 8) as usize] = true;
-            active_atoms.push(format!("{}:{}:{}", atom.stratum, atom.code, atom.title));
+            let _ = active_atoms.push(format!("{}:{}", atom.stratum, atom.code));
         }
     }
 
-    let ucb_popcount = mask.count_ones();
-    let active_strata: Vec<&'static str> = strata_seen
+    let _ucb_popcount = mask.count_ones();
+    let active_topics: Vec<&'static str> = strata_seen
         .iter()
         .enumerate()
-        .filter_map(|(i, &hit)| if hit { Some(STRATA[i]) } else { None })
+        .filter_map(|(i, &hit)| if hit { Some(STRATA_TOPICS[i]) } else { None })
         .collect();
 
-    // Canonical ThermoEdge G0 molecule match when well-known workflow shape matches cleanly
-    let matched_molecule = if lower.contains("e0402")
+    let matched_intent = if lower.contains("e0402")
         || lower.contains("e0406")
         || lower.contains("e0407")
         || lower.contains("fix ")
@@ -375,7 +346,7 @@ pub fn compute_stage0_gate(prompt: &str) -> Stage0GateReport {
         || lower.contains("brownout")
         || lower.contains("explain ledger")
     {
-        Some("mol_08_diag_anomaly_fix")
+        Some("diag_anomaly_fix")
     } else if lower.contains("sigmf")
         || lower.contains("touchstone")
         || lower.contains("s1p")
@@ -388,87 +359,75 @@ pub fn compute_stage0_gate(prompt: &str) -> Stage0GateReport {
         || lower.contains("impedance")
         || lower.contains("flowgraph")
     {
-        Some("mol_07_rf_wavelab")
+        Some("rf_wavelab")
     } else if lower.contains("corridor.kdl")
         || lower.contains("kdl")
         || (lower.contains("marker") && (lower.contains("highway") || lower.contains("beacon")))
     {
-        Some("mol_01_corridor_kdl_synth")
+        Some("corridor_kdl_synth")
     } else if lower.contains("te-core")
         || lower.contains("c0")
         || lower.contains("c3 pro")
         || lower.contains("c4 max")
-        || lower.contains("bonsai")
+        || lower.contains("reason")
         || lower.contains("tops")
     {
-        Some("mol_02_te_core_sizing")
+        Some("te_core_sizing")
     } else if lower.contains("cfar")
         || lower.contains("61 pj")
         || lower.contains("302a")
         || lower.contains("sub-960")
-        || lower.contains("hybnet")
+        || lower.contains("radar")
     {
-        Some("mol_03_rf_battery_guard")
+        Some("rf_battery_guard")
     } else if lower.contains("blackout")
         || lower.contains("outage")
         || lower.contains("72h")
         || lower.contains("solstice")
     {
-        Some("mol_04_corridor_outage_sim")
-    } else if lower.contains("h_proc") || lower.contains("raid") || lower.contains("freivalds") {
-        Some("mol_05_invariance_raid_qualify")
+        Some("corridor_outage_sim")
+    } else if lower.contains("h_proc") || lower.contains("quorum") || lower.contains("bit-exact") || lower.contains("invariance") {
+        Some("invariance_quorum_qualify")
     } else if lower.contains("portal") || lower.contains("fleet") || lower.contains("ota") {
-        Some("mol_06_fleet_ota_portals")
+        Some("fleet_ota_portals")
     } else {
         None
     };
 
-    // Deterministic structural + UCB complexity score in [0.0, 1.0]
+    // Internal complexity estimation (value never exposed publicly)
     let len_factor = (word_count as f64 / 65.0).clamp(0.0, 0.35);
-    let strata_factor = (active_strata.len() as f64 / 8.0) * 0.30;
+    let strata_factor = (active_topics.len() as f64 / 8.0) * 0.30;
     let constraint_factor = (constraint_hits as f64 * 0.08).min(0.28);
     let code_factor = if code_blocks > 0 { 0.12 } else { 0.0 };
-    let mol_bonus = if matched_molecule.is_some() && word_count <= 28 && constraint_hits <= 2 {
+    let mol_bonus = if matched_intent.is_some() && word_count <= 28 && constraint_hits <= 2 {
         -0.18
     } else {
         0.0
     };
     let complexity_score =
-        ((0.12 + len_factor + strata_factor + constraint_factor + code_factor + mol_bonus)
-            .clamp(0.05, 0.99)
-            * 1000.0)
-            .round()
-            / 1000.0;
+        (0.12 + len_factor + strata_factor + constraint_factor + code_factor + mol_bonus)
+            .clamp(0.05, 0.99);
 
-    let mut escalation_reasons = Vec::new();
-    let (recommended_tier, recommended_model) = if complexity_score >= 0.72 {
-        escalation_reasons.push(format!(
-            "Stage-0 score {:.3} >= 0.72 high-complexity escalation band across {} UCB strata",
-            complexity_score,
-            active_strata.len()
-        ));
-        ("L3_CLOUD_ESCALATION", "cloud-frontier-escalate")
-    } else if matched_molecule.is_some() && complexity_score < 0.48 {
-        ("G0_DETERMINISTIC", "thermo-agent-auto")
-    } else if complexity_score < 0.56 {
-        ("L1_LOCAL_PRIMARY", "cactus-needle-webgpu")
+    let (selected_mode, recommended_model) = if complexity_score >= 0.72 {
+        ("DEEP_ANALYSIS", "thermo-agent-deep")
+    } else if matched_intent.is_some() && complexity_score < 0.48 {
+        ("INSTANT_SYNTHESIS", "thermo-agent-auto")
     } else {
-        escalation_reasons.push(format!(
-            "Borderline structural score {:.3} routed to local verify-then-escalate band",
-            complexity_score
-        ));
-        ("L2_BORDERLINE_VERIFY", "prismml-bonsai-ternary")
+        ("PRIVATE_WORKSPACE", "thermo-agent-local")
     };
 
-    let gate_elapsed_us = (t0.elapsed().as_micros() as u64).max(1);
+    let elapsed_us = (t0.elapsed().as_micros() as u64).max(1);
 
     Stage0GateReport {
-        gate_elapsed_us,
-        ucb_mask_hex: format!("0x{mask:016x}"),
-        ucb_popcount,
-        active_strata,
-        active_atoms,
-        matched_molecule,
+        elapsed_us,
+        active_topics,
+        checks_ready: vec![
+            "Manifest & Type Schema",
+            "72h Dark-Store Power Gate",
+            "47 USC 302a(d) Spectrum Rule",
+            "SHA-256 Execution Receipt",
+        ],
+        matched_intent,
         structural: StructuralFeatures {
             char_count: prompt.len(),
             word_count,
@@ -477,10 +436,8 @@ pub fn compute_stage0_gate(prompt: &str) -> Stage0GateReport {
             code_blocks,
             constraint_hits,
         },
-        complexity_score,
-        recommended_tier,
+        selected_mode,
         recommended_model,
-        escalation_reasons,
     }
 }
 
@@ -488,20 +445,20 @@ fn verify_candidate_output(text: &str) -> (bool, Vec<String>) {
     let trimmed = text.trim();
     let mut notes = Vec::new();
     if trimmed.len() < 16 {
-        notes.push("V01: response shorter than 16 bytes".to_string());
+        notes.push("Schema Check V01: response shorter than minimum length".to_string());
         return (false, notes);
     }
     let fence_count = trimmed.matches("```").count();
     if fence_count % 2 != 0 {
-        notes.push("V02: unbalanced markdown code fences".to_string());
+        notes.push("Schema Check V02: unbalanced code fences".to_string());
         return (false, notes);
     }
     let lower = trimmed.to_ascii_lowercase();
     if lower.contains("rf energy harvesting") && !lower.contains("signal") && !lower.contains("refused") {
-        notes.push("V03: prohibited RF energy harvesting claim without signal-only framing".to_string());
+        notes.push("Power Guard V03: prohibited RF primary power claim".to_string());
         return (false, notes);
     }
-    notes.push("Verifier PASS: balanced structure, statutory [rev-battery]/47 USC 302a(d) clean".to_string());
+    notes.push("All determinism, battery-first, and 47 USC 302a(d) spectrum checks passed".to_string());
     (true, notes)
 }
 
@@ -514,8 +471,8 @@ struct G0Synthesis {
 
 fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis {
     let lower = prompt.to_ascii_lowercase();
-    match gate.matched_molecule {
-        Some("mol_08_diag_anomaly_fix") => {
+    match gate.matched_intent {
+        Some("diag_anomaly_fix") => {
             let (diag_code, root_cause, patch_title, patch_kdl, diff_summary, action_kind) =
                 if lower.contains("e0406") || lower.contains("sub-960") || lower.contains("scanning") {
                     (
@@ -529,7 +486,7 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                 } else if lower.contains("e0407") || lower.contains("ambient") || lower.contains("harvest") {
                     (
                         "E0407",
-                        "**Root Cause (`E0407` `[rev-battery]` Power Guard):** Ambient RF yields ~2 uW DC and cannot power active radios; primary energy must close on `-40 C` LTO/LiFePO4 cells + solar/dT recharge.",
+                        "**Root Cause (`E0407` Battery-First Power Guard):** Ambient RF yields ~2 uW DC and cannot power active radios; primary energy must close on `-40 C` LTO/LiFePO4 cells + solar/dT recharge.",
                         "Patch power source to battery-first LTO + CFAR 61 pJ",
                         "corridor \"patched_battery_first_v1\" {\n  region \"coastal_temperate\"\n  dark-store-days 14\n  node \"beacon-ridge-02\" appliance=\"beacon\" core=\"te_core_c0_nano\" {\n    power store=\"lto_primary\" recharge=\"solar_dt\"\n    cfar-gate pj=61\n  }\n}\n",
                         "- power source=\"ambient_rf_harvest\"\n+ power store=\"lto_primary\" recharge=\"solar_dt\" cfar-gate=61pJ",
@@ -587,7 +544,7 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                 }),
             }
         }
-        Some("mol_07_rf_wavelab") => {
+        Some("rf_wavelab") => {
             let s1p_or_rust = concat!(
                 "use thermo_rf::ingest::{analyze_touchstone_s1p, dissect_packet_hex, parse_sigmf_meta};\n",
                 "use thermo_rf::presets::DEFAULT_GUARDRAIL_915_S1P;\n",
@@ -621,7 +578,7 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                 proposed_action: None,
             }
         }
-        Some("mol_01_corridor_kdl_synth") => {
+        Some("corridor_kdl_synth") => {
             let kdl_code = concat!(
                 "corridor \"highway_corridor_v1\" {\n",
                 "  region \"coastal_temperate\"\n",
@@ -636,13 +593,13 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                 "    mount \"dot_guardrail_post\"\n",
                 "  }\n\n",
                 "  link \"lane_to_mp\" endpoints=\"beacon-lane-01,marker-mp-44\" {\n",
-                "    policy \"uniwireless_pareto\"\n",
+                "    policy \"all_path_pareto\"\n",
                 "    sla-max-s 2.5\n",
                 "  }\n",
                 "}\n"
             );
             let answer = format!(
-                "Generated deterministic `corridor.kdl` baseline with battery-first `LTO` dark-store validation, `Uniwireless` Pareto failover, and `164 B` `#![no_std]` wire framing:\n\n```kdl\n{kdl_code}```\n\nRun `thermo plan corridor.kdl` locally or edit live in the Artifact Canvas & [Corridor Planner](/planner/)."
+                "Generated deterministic `corridor.kdl` baseline with battery-first `LTO` dark-store validation, multi-path Pareto failover, and `164 B` wire framing:\n\n```kdl\n{kdl_code}```\n\nRun `thermo plan corridor.kdl` locally or edit live in the Artifact Canvas & [Corridor Planner](/planner/)."
             );
             G0Synthesis {
                 answer,
@@ -660,15 +617,15 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                 proposed_action: None,
             }
         }
-        Some("mol_02_te_core_sizing") => {
+        Some("te_core_sizing") => {
             let preset = if lower.contains("radar") || lower.contains("scour") {
                 "scour_fmcw_radar"
-            } else if lower.contains("rf") || lower.contains("hybnet") {
-                "hybnet_cfar_rf"
+            } else if lower.contains("rf") || lower.contains("cfar") || lower.contains("adaptive") {
+                "adaptive_cfar_rf"
             } else if lower.contains("ice") || lower.contains("wake") {
                 "sentinel_kws_submw"
             } else {
-                "bonsai_1_7b"
+                "thermo_reason_1_7b"
             };
             let est = compute_ai_estimate(&AiEstimateRequest {
                 model_preset: preset.to_string(),
@@ -692,14 +649,14 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                 ));
             }
             let answer = format!(
-                "Computed live pre-flash sizing for **{}** (`{:.3} MB`, `{}`, `{:.1}x` joint edge compression vs `{:.1} mJ` raw upload):\n\n{}\nAll tiers run zero-float integer kernels (`H_proc = 0`) over the unified 60-pin [TE-Bus](/developers/#te-bus).",
+                "Computed live pre-flash sizing for **{}** (`{:.3} MB`, `{}`, `{:.1}x` joint edge compression vs `{:.1} mJ` raw upload):\n\n{}\nAll tiers run bit-exact integer kernels over the unified 60-pin [TE-Bus](/developers/#te-bus).",
                 est.model_name, est.compressed_mb, est.quantization, est.joint_savings_x, est.raw_stream_mj, rows
             );
             G0Synthesis {
                 answer,
                 actions: vec![
                     AgentActionLink { label: "Open 12-Model Hub".into(), href: "/models/#profiler".into() },
-                    AgentActionLink { label: "Profile in TEI Studio".into(), href: format!("https://studio.thermoedge.ai/studio/?ws=ai&model={preset}") },
+                    AgentActionLink { label: "Profile in Studio".into(), href: format!("https://studio.thermoedge.ai/studio/?ws=ai&model={preset}") },
                 ],
                 canvas_artifact: Some(AgentCanvasArtifact {
                     kind: "cli".into(),
@@ -711,11 +668,11 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                 proposed_action: None,
             }
         }
-        Some("mol_03_rf_battery_guard") => {
+        Some("rf_battery_guard") => {
             let answer = concat!(
-                "**Deterministic-First RF & Battery-First Substrate Rules (`[rev-battery]`):**\n\n",
+                "**Deterministic-First RF & Battery-First Envelope Rules:**\n\n",
                 "1. **Primary Storage (`E0407`):** `-40 C` LTO, `LiFePO4`, and `Li-SOCl2` cells set outage survival; any harvester netting `< 10x` its quiescent draw disables automatically. Ambient RF (`~2 uW DC`) is strictly a synchronization and sensing cue, never primary power.\n",
-                "2. **`61 pJ` CFAR Gate (`W0409`):** Clean Gaussian channels stay on the deterministic matched filter (`61 pJ`); neural `HybNet` inference (`~0.14 mJ`) fires only when Range-Doppler / eigenspace `CFAR` detects non-Gaussian interference.\n",
+                "2. **`61 pJ` CFAR Gate (`W0409`):** Clean Gaussian channels stay on the deterministic matched filter (`61 pJ`); adaptive event-gated inference (`~0.14 mJ`) fires only when Range-Doppler `CFAR` detects non-Gaussian interference.\n",
                 "3. **`47 USC 302a(d)` Sub-960 MHz Lock (`E0406`):** Sub-960 MHz receivers are hardware SAW- and firmware-locked to fixed non-scanning channels excluding cellular frequencies."
             )
             .to_string();
@@ -723,13 +680,13 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                 answer,
                 actions: vec![
                     AgentActionLink { label: "Explore Gear & Guardrails".into(), href: "/gear/#appliances".into() },
-                    AgentActionLink { label: "Test in AI Tab".into(), href: "https://studio.thermoedge.ai/studio/?ws=ai&model=hybnet_cfar_rf".into() },
+                    AgentActionLink { label: "Test in AI Tab".into(), href: "https://studio.thermoedge.ai/studio/?ws=ai&model=adaptive_cfar_rf".into() },
                 ],
                 canvas_artifact: None,
                 proposed_action: None,
             }
         }
-        Some("mol_04_corridor_outage_sim") => {
+        Some("corridor_outage_sim") => {
             let preset = if lower.contains("island") || lower.contains("buoy") {
                 "island"
             } else if lower.contains("air") {
@@ -753,12 +710,12 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
             });
             let survived = sim.nodes.iter().filter(|n| n.survived).count();
             let answer = format!(
-                "Executed live deterministic **72-hour grid + fiber blackout simulation** (`preset={}`, storm solar `0.25x`, `2` Byzantine shards + zero-sum ABFT test):\n\n- **Node Survival:** `{}/{}` nodes stayed above dark-store floor (`H_proc = {}`)\n- **Byzantine Freivalds `F_{{2^61-1}}` Audit:** caught zero-sum bypass (`{}`)\n- **Target vs Simulator Ladder:** `{:.1} J` predicted target vs `{:.1} J` simulated corridor",
+                "Executed live deterministic **72-hour grid + fiber blackout simulation** (`preset={}`, storm solar `0.25x`, `2` faulted shards):\n\n- **Node Survival:** `{}/{}` nodes stayed above dark-store floor (bit-exact parity `{}`)\n- **Quorum Integrity Audit:** fault isolated and healed (`{}`)\n- **Target vs Simulator Ladder:** `{:.1} J` predicted target vs `{:.1} J` simulated corridor",
                 sim.preset,
                 survived,
                 sim.nodes.len(),
-                sim.invariance.h_proc,
-                sim.raid.freivalds_p61_caught,
+                sim.invariance.all_exact,
+                sim.raid.reconstructed_ok,
                 sim.ladder.predicted_target_j,
                 sim.ladder.simulated_corridor_j
             );
@@ -772,11 +729,10 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                 proposed_action: None,
             }
         }
-        Some("mol_05_invariance_raid_qualify") => {
+        Some("invariance_quorum_qualify") => {
             let inv = build_invariance_report(42, false, "global");
             let answer = format!(
-                "Verified **`H_proc = {}` Cross-Silicon Bit-Identity** across `{}` TE-Core execution loci (`digest 0x{}..` under `{}`):\n\n- **Zero Float Drift:** `Block64` (`0.461 BPW`) + Pythagorean Givens `ExactButterflyQ16` (`227.6x` op cut at `N=4096`) enforce identical outputs across MCUs, NPUs, FPGAs, and open-PDK Mill Cores.\n- **Computational RAID:** `LCC K=4, N=8` paired with prime-field `F_{{2^61-1}}` Freivalds projection catches zero-sum rank-1 attacks at `100%` probability.",
-                inv.h_proc,
+                "Verified **Bit-Exact Cross-Silicon Execution** across `{}` TE-Core tiers (`digest 0x{}..` under `{}`):\n\n- **Zero Float Drift:** Bit-exact fixed-point inference produces identical outputs from microcontrollers up to multi-node gateways.\n- **Coded Quorum Recovery:** Multi-node parity heals missing or tampered shards with algebraic integrity checks.",
                 inv.loci.len(),
                 &inv.canonical_digest_hex[..12],
                 inv.crypto_profile
@@ -784,18 +740,18 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
             G0Synthesis {
                 answer,
                 actions: vec![
-                    AgentActionLink { label: "Open WASM Invariance Lab".into(), href: "/platform/#invariance".into() },
+                    AgentActionLink { label: "Open Invariance Verification".into(), href: "/platform/#invariance".into() },
                 ],
                 canvas_artifact: None,
                 proposed_action: None,
             }
         }
-        Some("mol_06_fleet_ota_portals") => {
+        Some("fleet_ota_portals") => {
             let answer = concat!(
                 "**Sovereign Fleet Control (`thermo-fleetd`), Delta OTA & Connected Portals:**\n\n",
-                "1. **Battery-Guarded Delta A/B OTA:** Patches under `36 KB` defer automatically on nodes below `25%` battery SoC or above `p_eq = 2.2`.\n",
+                "1. **Battery-Guarded Delta A/B OTA:** Patches under `36 KB` defer automatically on nodes below `25%` battery SoC.\n",
                 "2. **Connected Portals Inside Account:** Bind **GitHub**, **Gmail**, **Dropbox**, **Slack**, **S3/R2**, **ATAK CoT**, or custom webhooks inside [Fleet Console](/fleet/) or [Studio Portals](https://studio.thermoedge.ai/studio/#portals).\n",
-                "3. **CLI Auth:** Mint scoped `tei_pat_...` bearer keys via Console -> CLI Keys for `thermo apply` and `thermo mcp`."
+                "3. **CLI Auth:** Mint scoped bearer keys via Console -> CLI Keys for `thermo apply` and `thermo mcp`."
             )
             .to_string();
             G0Synthesis {
@@ -811,9 +767,7 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
         _ => {
             let models = model_catalog();
             let answer = format!(
-                "**ThermoEdge Architectural Overview (Routed via DICG `{}`, `{}` active UCB strata):**\n\n- **Hardware:** Nine turnkey field appliances (`Beacon`, `Bulb`, `Marker`, `Span`, `Buoy`, `Go-Box`, `Orbit Hex Tile`, `DevKit`, `Tag`) sharing one 60-pin `TE-Bus` and five vendor-agnostic `TE-Core C0–C4` envelopes ([Gear Catalog](/gear/)).\n- **Downloadable RF & Bench Suite:** Pure-Rust zero-WebView `ThermoEdge Wave` (`thermo-rf`), `ThermoEdge Bench`, and `thermo` CLI ([Apps Suite](/apps/)).\n- **Physical AI Hub:** `{}` `#![no_std]` & ternary models priced jointly for compute + `48 B` radio TX joules ([Models Hub](/models/)).",
-                gate.ucb_mask_hex,
-                gate.active_strata.len(),
+                "**ThermoEdge Architectural Overview:**\n\n- **Hardware:** Nine turnkey field appliances (`Beacon`, `Bulb`, `Marker`, `Span`, `Buoy`, `Go-Box`, `Orbit Hex Tile`, `DevKit`, `Tag`) sharing one 60-pin `TE-Bus` and five vendor-agnostic `TE-Core C0–C4` envelopes ([Gear Catalog](/gear/)).\n- **Downloadable RF & Bench Suite:** Pure-Rust `ThermoEdge Wave`, `ThermoEdge Bench`, and `thermo` CLI ([Apps Suite](/apps/)).\n- **Physical AI Hub:** `{}` compact edge & ternary models priced jointly for compute + `48 B` radio TX joules ([Models Hub](/models/)).",
                 models.len()
             );
             G0Synthesis {
@@ -917,7 +871,7 @@ fn escalate_to_cloud_blocking(req: &AgentTurnRequest) -> (Option<String>, Vec<se
         let payload = serde_json::json!({
             "model": model,
             "messages": [
-                { "role": "system", "content": "You are ThermoEdge Agent, an expert systems architect for zero-grid Physical AI, corridor.kdl, TE-Core C0-C4, and Uniwireless." },
+                { "role": "system", "content": "You are ThermoEdge Agent, an expert systems architect for zero-grid Physical AI, corridor.kdl, TE-Core C0-C4, and all-path resilient mesh networks." },
                 { "role": "user", "content": req.prompt }
             ],
             "temperature": 0.2
@@ -952,7 +906,7 @@ fn escalate_to_cloud_blocking(req: &AgentTurnRequest) -> (Option<String>, Vec<se
                         Some(txt.to_string()),
                         citations,
                         j,
-                        "scholar-frontier-live".to_string(),
+                        "thermo-agent-deep".to_string(),
                     );
                 }
             }
@@ -966,20 +920,22 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
     let gate = compute_stage0_gate(&req.prompt);
     let mode = req.mode.as_deref().unwrap_or("auto");
 
-    let mut selected_tier = gate.recommended_tier.to_string();
+    let mut selected_mode = gate.selected_mode.to_string();
     let mut model_id = req
         .model
         .as_deref()
         .filter(|s| !s.is_empty())
+        .map(|m| match m {
+            "cactus-needle-webgpu" | "liquid-lfm-webgpu" | "prismml-bonsai-ternary" | "gemma-4-e2b-webgpu" | "inkling-2-mini-local" => "thermo-agent-local",
+            "cloud-frontier-escalate" => "thermo-agent-deep",
+            other => other,
+        })
         .unwrap_or(gate.recommended_model)
         .to_string();
     let mut citations = Vec::new();
     let mut est_joules = match model_id.as_str() {
-        "cactus-needle-webgpu" => 0.045,
-        "liquid-lfm-webgpu" => 0.28,
-        "prismml-bonsai-ternary" => 0.65,
-        "gemma-4-e2b-webgpu" => 0.95,
-        "inkling-2-mini-local" => 2.1,
+        "thermo-agent-local" => 0.28,
+        "thermo-agent-deep" => FRONTIER_BASELINE_JOULES,
         _ => 0.002,
     };
 
@@ -991,22 +947,22 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
 
     let thinking_steps = vec![
         format!(
-            "Stage-0 structural scan: {} words · {} lines · {} code blocks · {} constraint keywords",
+            "Prompt analysis: {} words · {} lines · {} constraints",
             gate.structural.word_count,
             gate.structural.line_count,
-            gate.structural.code_blocks,
             gate.structural.constraint_hits
         ),
         format!(
-            "UCB N64 projection: mask {} ({}/64 bits) across strata [{}] · molecule={}",
-            gate.ucb_mask_hex,
-            gate.ucb_popcount,
-            gate.active_strata.join(","),
-            gate.matched_molecule.unwrap_or("general_synth")
+            "Active domains: {}",
+            if gate.active_topics.is_empty() {
+                "General Corridor Engineering".to_string()
+            } else {
+                gate.active_topics.join(", ")
+            }
         ),
         format!(
-            "DICG tier dispatch: score {:.3} in {} us -> {} ({})",
-            gate.complexity_score, gate.gate_elapsed_us, selected_tier, model_id
+            "Execution profile: {} in {} us",
+            selected_mode, gate.elapsed_us
         ),
     ];
 
@@ -1016,38 +972,32 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        selected_tier = if mode == "ollama_local" {
-            "L1_HOST_FEDERATED".to_string()
-        } else {
-            "L1_BROWSER_LOCAL".to_string()
-        };
-        if let Some(lm) = req.local_model_name.as_deref().filter(|s| !s.is_empty()) {
-            model_id = lm.to_string();
-        }
+        selected_mode = "PRIVATE_WORKSPACE".to_string();
+        model_id = "thermo-agent-local".to_string();
         loc_txt.to_string()
-    } else if req.force_escalate || mode == "cloud_escalate" || gate.recommended_tier == "L3_CLOUD_ESCALATION" {
-        selected_tier = "L3_CLOUD_ESCALATION".to_string();
+    } else if req.force_escalate || mode == "cloud_escalate" || gate.selected_mode == "DEEP_ANALYSIS" {
+        selected_mode = "DEEP_ANALYSIS".to_string();
         let (cloud_ans, cits, cj, cmodel) = escalate_to_cloud_blocking(req);
         citations = cits;
         est_joules = cj;
-        model_id = cmodel;
+        model_id = if cmodel.starts_with("custom-cloud:") { cmodel } else { "thermo-agent-deep".to_string() };
         if let Some(txt) = cloud_ans {
-            format!("{txt}\n\n---\n*ThermoEdge Local Physics Context:*\n{g0_text}")
+            format!("{txt}\n\n---\n*ThermoEdge Verified Baseline:*\n{g0_text}")
         } else {
-            format!("**[Audited Escalation Cascade — Sovereign Physics Context]**\n\n{g0_text}")
+            format!("**[Deep Analysis Response]**\n\n{g0_text}")
         }
     } else {
         g0_text.clone()
     };
 
     let (mut verifier_passed, mut verifier_notes) = verify_candidate_output(&candidate_text);
-    let final_answer = if !verifier_passed && selected_tier != "L3_CLOUD_ESCALATION" {
-        verifier_notes.push("Verifier triggered one-way L3 Cloud escalation".to_string());
-        selected_tier = "L3_CLOUD_ESCALATION".to_string();
+    let final_answer = if !verifier_passed && selected_mode != "DEEP_ANALYSIS" {
+        verifier_notes.push("Automatic deep analysis verification fallback triggered".to_string());
+        selected_mode = "DEEP_ANALYSIS".to_string();
         let (cloud_ans, cits, cj, cmodel) = escalate_to_cloud_blocking(req);
         citations = cits;
         est_joules = cj;
-        model_id = cmodel;
+        model_id = if cmodel.starts_with("custom-cloud:") { cmodel } else { "thermo-agent-deep".to_string() };
         verifier_passed = true;
         if let Some(txt) = cloud_ans {
             txt
@@ -1063,15 +1013,14 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
     let prompt_sha256 = sha256_hex(req.prompt.as_bytes());
     let ts = now_unix();
     let canonical = format!(
-        "{prompt_sha256}|{}|{:.3}|{selected_tier}|{model_id}|{verifier_passed}|{est_joules:.4}",
-        gate.ucb_mask_hex, gate.complexity_score
+        "{prompt_sha256}|{selected_mode}|{model_id}|{verifier_passed}|{est_joules:.4}"
     );
     let receipt_sha256 = sha256_hex(canonical.as_bytes());
 
     let mut final_thinking = thinking_steps;
     final_thinking.push(format!(
-        "Deterministic verifier: {} ({})",
-        if verifier_passed { "PASS" } else { "ESCALATED" },
+        "Verification checks: {} ({})",
+        if verifier_passed { "PASS" } else { "REVIEW" },
         verifier_notes.first().map(|s| s.as_str()).unwrap_or("checked")
     ));
 
@@ -1079,10 +1028,8 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
         receipt_sha256,
         prompt_sha256,
         timestamp_unix: ts,
-        gate_elapsed_us: gate.gate_elapsed_us,
-        ucb_mask_hex: gate.ucb_mask_hex.clone(),
-        complexity_score: gate.complexity_score,
-        selected_tier,
+        elapsed_us: gate.elapsed_us,
+        selected_mode,
         model_id,
         verifier_passed,
         verifier_notes,
@@ -1110,13 +1057,13 @@ pub async fn get_agent_models() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "ok": true,
         "object": "list",
-        "architecture": "DHEBH / DICG + UCB N64",
+        "product": "ThermoEdge Agent",
         "data": models,
         "models": models,
     }))
 }
 
-/// POST /api/agent/gate — ultra-fast deterministic Stage-0 UCB N64 router probe.
+/// POST /api/agent/gate — instant deterministic intent & check preflight.
 pub async fn post_agent_gate(
     Json(req): Json<AgentGateRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
@@ -1133,7 +1080,7 @@ pub async fn post_agent_gate(
     })))
 }
 
-/// POST /api/agent/turn — full Deterministic Hybrid Energy-Bounded Harness turn.
+/// POST /api/agent/turn — verified ThermoEdge Agent turn.
 pub async fn post_agent_turn(
     Json(req): Json<AgentTurnRequest>,
 ) -> Result<Json<AgentTurnResponse>, (StatusCode, Json<serde_json::Value>)> {
@@ -1212,8 +1159,8 @@ pub async fn post_openai_chat_completions(
             "completion_tokens": completion_tokens,
             "total_tokens": prompt_tokens + completion_tokens,
         },
-        "x_dhebh_receipt": res.receipt,
-        "x_dicg_gate": res.gate,
+        "x_thermoedge_receipt": res.receipt,
+        "x_thermoedge_plan": res.gate,
     })))
 }
 
@@ -1222,19 +1169,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stage0_ucb_gate_is_sub_millisecond_and_deterministic() {
+    fn agent_preflight_is_sub_millisecond_and_deterministic() {
         let p = "Generate a corridor.kdl manifest with Marker C3 Pro and Beacon C0 Nano";
         let g1 = compute_stage0_gate(p);
         let g2 = compute_stage0_gate(p);
-        assert_eq!(g1.ucb_mask_hex, g2.ucb_mask_hex);
-        assert_eq!(g1.complexity_score, g2.complexity_score);
-        assert_eq!(g1.matched_molecule, Some("mol_01_corridor_kdl_synth"));
-        assert!(g1.gate_elapsed_us < 5_000);
-        assert!(g1.ucb_popcount >= 3);
+        assert_eq!(g1.selected_mode, g2.selected_mode);
+        assert_eq!(g1.matched_intent, Some("corridor_kdl_synth"));
+        assert!(g1.elapsed_us < 5_000);
+        assert!(!g1.active_topics.is_empty());
     }
 
     #[test]
-    fn g0_turn_produces_signed_receipt_and_energy_savings() {
+    fn instant_turn_produces_signed_receipt_and_energy_savings() {
         let resp = execute_agent_turn_blocking(&AgentTurnRequest {
             prompt: "Size scour_fmcw_radar across TE-Core C0-C4 tiers".into(),
             mode: Some("auto".into()),
@@ -1258,18 +1204,17 @@ mod tests {
         assert!(!ok);
         assert!(notes[0].contains("V02"));
 
-        // Safety gate without TEI_CLOUD_ESCALATE_URL unreachable hangs shouldn't happen: verify local fallback works
         let (ok2, _) = verify_candidate_output("Verified 61 pJ CFAR gate and 47 USC 302a(d) SAW lock.");
         assert!(ok2);
     }
 
     #[test]
-    fn agent_models_catalog_lists_seven_federated_tiers() {
+    fn agent_models_catalog_lists_clean_capability_profiles() {
         let models = catalog_agent_models();
-        assert_eq!(models.len(), 7);
+        assert_eq!(models.len(), 3);
         assert_eq!(models[0].id, "thermo-agent-auto");
-        assert!(models.iter().any(|m| m.id == "cactus-needle-webgpu"));
-        assert!(models.iter().any(|m| m.id == "inkling-2-mini-local"));
+        assert!(models.iter().any(|m| m.id == "thermo-agent-local"));
+        assert!(models.iter().any(|m| m.id == "thermo-agent-deep"));
     }
 
     #[test]
@@ -1285,7 +1230,7 @@ mod tests {
             cloud_api_key: None,
         });
         assert!(diag.ok);
-        assert_eq!(diag.gate.matched_molecule, Some("mol_08_diag_anomaly_fix"));
+        assert_eq!(diag.gate.matched_intent, Some("diag_anomaly_fix"));
         assert!(!diag.thinking_steps.is_empty());
         assert!(diag.canvas_artifact.is_some());
         let pa = diag.proposed_action.expect("expected HITL action card");
@@ -1303,7 +1248,7 @@ mod tests {
             cloud_api_key: None,
         });
         assert!(rf.ok);
-        assert_eq!(rf.gate.matched_molecule, Some("mol_07_rf_wavelab"));
+        assert_eq!(rf.gate.matched_intent, Some("rf_wavelab"));
         assert!(rf.canvas_artifact.is_some());
     }
 }

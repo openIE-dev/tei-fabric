@@ -10,7 +10,7 @@ import Layout from '../layouts/Layout.astro';
     A workload, <span class="text-brand-amber italic">routed</span>.
   </h1>
   <p class="text-brand-light text-lg md:text-xl max-w-3xl leading-relaxed">
-    tei-fabric reads the Periodic Stack of Computation and dispatches each primitive in a workload to the substrate whose physics performs it at the lowest joule cost. Build a multi-primitive workload below; the dispatcher reports the per-substrate roll-up.
+    ThermoEdge Studio reads a computational graph and dispatches each primitive in a workload to the substrate whose physics performs it at the lowest joule cost. Build a multi-primitive workload below; the dispatcher reports the per-substrate roll-up.
   </p>
 </section>
 
@@ -25,7 +25,7 @@ import Layout from '../layouts/Layout.astro';
       <div class="glass-card p-6">
         <p class="section-label mb-4">Import ONNX</p>
         <p class="text-brand-gray text-xs leading-relaxed mb-4">
-          Drop a real .onnx file — the fabric will parse the graph, map each operator to a Periodic Stack primitive, and populate the invocation list below.
+          Drop a real .onnx file — the studio will parse the graph, map each operator to a substrate primitive, and populate the invocation list below.
         </p>
         <label class="block">
           <input id="onnx-file" type="file" accept=".onnx,application/octet-stream" style="display: none;" />

@@ -19,6 +19,8 @@ const BANNED_MARKETING_RE =
   /silicon\.openie|joule som|joule corridor|tesilicon|intelligence corp|\$380|\$685|\$22m|40[–-]180\s*mW|1\.9M displaced|open interface engineering/i;
 const AMBIENT_RF_MYTH_RE =
   /harvesting the noise floor|unregulated frequencies|unused bands|rf energy harvesting|aem30940|350\s*f supercap/i;
+const SECRET_SAUCE_RE =
+  /\b(dhebh|dicg|ucb\s*n64|stage-0\s*gate|mol_0[1-8]|scholar\.askdavidc|block64|0\.461\s*bpw|exactbutterfly\w*|pythagorean|227\.6|kulisch|liquid\s+mill|liquid\s+silicon|waios|teios|tei-fabric|tei\s+studio|sel4|microkit|44\s+protection\s+domains|slsarena|wa2ism|\blcc\b|freivalds|hybnet|periodic\s+stack|258\s+primitives|gdsfactory|thrml|crosssim|debenedictis|uniwireless|aether-t|particle\s+tachyon|tachyon|arduino|portenta|openmv|nicla|adafruit|qualcomm|starlink|viasat|hubble\s+network|wiliot|myriota|ast\s+spacemobile|multitech|fdot|ncdot|gdot|scdot|srta|gadc|diu\s+gambit|sbir|suntrax|i-street|cactus\s+compute|liquid\s+ai|\blfm\b|prismml|bonsai|gemma\s*4|prompt\s+api|thinking\s+labs|inkling|ollama|vllm)\b/i;
 
 const GATED_URLS = CLOUD_URL
   ? [`${BASE}/`, `${BASE}/studio/${API_QS}`, `${BASE}/run/${API_QS}`, `${CLOUD_URL}/`]
@@ -66,6 +68,27 @@ for (const vp of VIEWPORTS) {
     if (b) issues.push(`[${cur}] banned brand or unverified figure found: ${b[0]}`);
     const m = res.text.match(AMBIENT_RF_MYTH_RE);
     if (m) issues.push(`[${cur}] ambient RF myth match: ${m[0]}`);
+    const sec = res.text.match(SECRET_SAUCE_RE);
+    if (sec) issues.push(`[${cur}] secret-sauce/internal/brand leak found: ${sec[0]}`);
+  }
+  if (vp.name === 'desktop') {
+    cur = `theme-toggle ${TARGET_URLS[0]}`;
+    await page.goto(TARGET_URLS[0], { waitUntil: 'networkidle', timeout: 30000 });
+    const t0 = await page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-theme'), bg: getComputedStyle(document.body).backgroundColor }));
+    if (t0.attr !== 'dark' || t0.bg !== 'rgb(10, 10, 15)') issues.push(`[${cur}] expected dark theme rgb(10, 10, 15), got ${JSON.stringify(t0)}`);
+    await page.click('#theme-toggle');
+    await page.waitForFunction(
+      () => getComputedStyle(document.body).backgroundColor === 'rgb(250, 251, 252)',
+      { timeout: 2500 }
+    );
+    const t1 = await page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-theme'), bg: getComputedStyle(document.body).backgroundColor }));
+    if (t1.attr !== 'light' || t1.bg !== 'rgb(250, 251, 252)') issues.push(`[${cur}] expected light theme rgb(250, 251, 252), got ${JSON.stringify(t1)}`);
+    await page.click('#theme-toggle');
+    await page.click('#theme-toggle');
+    await page.waitForFunction(
+      () => getComputedStyle(document.body).backgroundColor === 'rgb(10, 10, 15)',
+      { timeout: 2500 }
+    );
   }
   await ctx.close();
 }
@@ -82,6 +105,15 @@ for (const vp of VIEWPORTS) {
       issues.push(`[backend-public] expected 12 models in /api/models/catalog, got ${JSON.stringify(catJson)}`);
     }
   }
+  const modelsResp = await reqCtx.request.get(`${API_ORIGIN}/api/agent/models`);
+  if (modelsResp.status() !== 200) {
+    issues.push(`[backend-agent] expected GET /api/agent/models -> 200, got ${modelsResp.status()}`);
+  } else {
+    const mJson = await modelsResp.json();
+    if (mJson?.product !== 'ThermoEdge Agent' || SECRET_SAUCE_RE.test(JSON.stringify(mJson))) {
+      issues.push(`[backend-agent] /api/agent/models unexpected or leaked: ${JSON.stringify(mJson)}`);
+    }
+  }
   const gateResp = await reqCtx.request.post(`${API_ORIGIN}/api/agent/gate`, {
     data: { prompt: 'Generate a corridor.kdl manifest with Marker C3 Pro and Beacon C0 Nano' },
   });
@@ -89,7 +121,7 @@ for (const vp of VIEWPORTS) {
     issues.push(`[backend-agent] expected POST /api/agent/gate -> 200, got ${gateResp.status()}`);
   } else {
     const gJson = await gateResp.json();
-    if (!gJson?.ok || !gJson?.gate?.ucb_mask_hex?.startsWith('0x') || gJson?.gate?.gate_elapsed_us >= 10000) {
+    if (!gJson?.ok || !gJson?.gate?.selected_mode || gJson?.gate?.elapsed_us >= 10000) {
       issues.push(`[backend-agent] unexpected /api/agent/gate response: ${JSON.stringify(gJson)}`);
     }
   }
@@ -100,7 +132,7 @@ for (const vp of VIEWPORTS) {
     issues.push(`[backend-agent] expected POST /api/agent/v1/chat/completions -> 200, got ${oaiResp.status()}`);
   } else {
     const oJson = await oaiResp.json();
-    if (oJson?.object !== 'chat.completion' || (oJson?.x_dhebh_receipt?.receipt_sha256 || '').length !== 64) {
+    if (oJson?.object !== 'chat.completion' || (oJson?.x_thermoedge_receipt?.receipt_sha256 || '').length !== 64) {
       issues.push(`[backend-agent] invalid OpenAI drop-in response: ${JSON.stringify(oJson)}`);
     }
   }
@@ -252,12 +284,15 @@ for (const vp of VIEWPORTS) {
     () => window.__studioAi?.lastEstimate?.model_preset === 'scour_fmcw_radar' && window.__studioAi?.lastEstimate?.joint_savings_x > 10,
     { timeout: 10000 }
   );
-  await page.selectOption('#ai-preset', 'hybnet_cfar_rf');
+  await page.selectOption('#ai-preset', 'adaptive_cfar_rf');
   await page.uncheck('#ai-cfar');
   await page.waitForFunction(
     () => (document.getElementById('ai-warnings')?.textContent || '').includes('W0409'),
     { timeout: 10000 }
   );
+  const studioLeak = await page.evaluate(() => document.body.innerText);
+  const sLeak = studioLeak.match(SECRET_SAUCE_RE);
+  if (sLeak) issues.push(`[${cur}] secret-sauce/internal/brand leak in Studio tabs: ${sLeak[0]}`);
 
   // INVARIANCE tab
   await page.click('[data-ws="invariance"]');

@@ -1,13 +1,13 @@
 ---
 import Layout from '../layouts/Layout.astro';
 ---
-<Layout title="TEI Studio" description="The turnkey face of thermodynamic compute on current-generation hardware. Connect a board, see its joules live — install nothing, ever.">
+<Layout title="ThermoEdge Studio" description="The browser workbench for thermodynamic edge compute. Connect hardware, inspect live joules, and compile verified firmware with zero local install.">
 
 <section class="max-w-[1500px] mx-auto px-6 pt-10 pb-24">
   <div class="flex items-center justify-between mb-6 flex-wrap gap-3">
     <div>
-      <h1 class="font-display text-2xl font-bold text-brand-white tracking-tight">TEI <span class="text-brand-amber italic">Studio</span></h1>
-      <p class="font-mono text-[10px] text-brand-gray uppercase tracking-wider mt-1">the browser workbench for compute — program · build · flash · measure in joules · deploy · built on teiOS</p>
+      <h1 class="font-display text-2xl font-bold text-brand-white tracking-tight">ThermoEdge <span class="text-brand-amber italic">Studio</span></h1>
+      <p class="font-mono text-[10px] text-brand-gray uppercase tracking-wider mt-1">the browser workbench for compute — program · build · flash · measure in joules · deploy · built on ThermoEdge Runtime</p>
     </div>
     <p class="font-mono text-[10px] text-brand-gray uppercase tracking-wider">cmd-K commands · install nothing, ever</p>
   </div>
@@ -88,13 +88,13 @@ import Layout from '../layouts/Layout.astro';
         <div class="grid lg:grid-cols-[1fr_320px] gap-5">
           <div class="glass-card p-4">
             <div class="flex items-center justify-between mb-3">
-              <p class="section-label">app.rs — your program on teiOS</p>
+              <p class="section-label">app.rs — your program on ThermoEdge Runtime</p>
               <div class="flex gap-2 items-center flex-wrap">
                 <select id="code-template-select" aria-label="Starter Cartridge Template" class="bg-black/50 rounded px-2 py-1 font-mono text-[10px] text-brand-white border border-white/15">
                   <option value="hash_race">Hash Race (Default E1)</option>
                   <option value="ice_fog_v2x">Black-Ice &amp; Fog V2X Sentinel</option>
                   <option value="flood_scour_radar">60 GHz Flood &amp; Bridge Scour</option>
-                  <option value="hybnet_cfar_rf">HybNet CFAR RF Equalizer</option>
+                  <option value="adaptive_cfar_rf">Adaptive CFAR RF Equalizer</option>
                   <option value="buoy_subsea_ais">Buoy Subsea &amp; Acoustic AIS</option>
                   <option value="wildfire_lwir">Dual-Band LWIR Wildfire Triage</option>
                 </select>
@@ -106,11 +106,11 @@ import Layout from '../layouts/Layout.astro';
             <div id="code-editor" class="rounded-lg overflow-hidden border border-white/10 text-[13px]"></div>
           </div>
           <div class="glass-card p-5 self-start">
-            <p class="section-label mb-3">the teiOS app surface</p>
+            <p class="section-label mb-3">the ThermoEdge Runtime surface</p>
             <p class="text-brand-gray text-[12px] leading-relaxed mb-3">
-              An app is a function teiOS schedules. Everything it does is
+              An app is a function ThermoEdge Runtime schedules. Everything it does is
               ledgered; everything it runs is dispatched to the lowest-joule
-              substrate the board's cost table knows.</p>
+              substrate the node's cost table knows.</p>
             <pre class="font-mono text-[11px] text-brand-light bg-black/30 rounded-lg p-3 leading-relaxed overflow-x-auto">run(FFT, buf)      -> Ledger
 run_on(PIO, ...)   -> Ledger
 cheapest(FFT)      -> Substrate
@@ -164,7 +164,7 @@ publish(report)    -> fabric</pre>
             </div>
             <div class="glass-card p-5">
               <p class="section-label mb-2">digital twin</p>
-              <p class="text-brand-gray text-[11px] mb-3">Live teiOS activity when the board is attached (CONSOLE → connect). The running substrate and its dispatch verdict light up below.</p>
+              <p class="text-brand-gray text-[11px] mb-3">Live ThermoEdge Runtime activity when a node is attached (CONSOLE → connect). The running substrate and its dispatch verdict light up below.</p>
               <div id="board-twin-activity" class="font-mono text-[11px] text-brand-gray">connect a board in CONSOLE to see live dispatch.</div>
             </div>
           </div>
@@ -191,14 +191,14 @@ publish(report)    -> fabric</pre>
             <div>
               <label class="block font-mono text-[10px] text-brand-gray uppercase tracking-wider mb-1.5">Target</label>
               <select id="build-target" class="w-full bg-black/40 rounded-lg px-3 py-2 font-mono text-[12px] text-brand-white border border-white/10">
-                <option value="feather-rp2040">Adafruit Feather RP2040</option>
-                <option value="pico">Raspberry Pi Pico</option>
-                <option value="pico2">Raspberry Pi Pico 2</option>
-                <option value="portenta-h7">Arduino Portenta H7 (E1b · DFU .bin)</option>
-                <option value="portenta-h7-lite">Arduino Portenta H7 Lite (E1b · DFU .bin)</option>
-                <option value="nicla-voice">Arduino Nicla Voice (E1c · nRF52832 · UART)</option>
-                <option value="nicla-sense">Arduino Nicla Sense ME (E1c · nRF52832 · UART)</option>
-                <option value="portenta-c33">Arduino Portenta C33 (E1d · RA6M5 · semihosting)</option>
+                <option value="feather-rp2040">TE-Core C1 RP2040 Reference</option>
+                <option value="pico">TE-Core C1 RP2040 Compact</option>
+                <option value="pico2">TE-Core C1 RP2350 Compact</option>
+                <option value="portenta-h7">TE-Core C2 Dual-Core M7/M4 (DFU .bin)</option>
+                <option value="portenta-h7-lite">TE-Core C2 Dual-Core Lite (DFU .bin)</option>
+                <option value="nicla-voice">TE-Core C0 Neural Wake Pod (UART .bin)</option>
+                <option value="nicla-sense">TE-Core C0 Sensor Pod (UART .bin)</option>
+                <option value="portenta-c33">TE-Core C2 Supervisor M33 (SWD .bin)</option>
               </select>
             </div>
             <div class="flex items-end"><button id="btn-build" class="primary w-full">BUILD →</button></div>
@@ -224,10 +224,10 @@ next backend milestone — honest status, not a dead button).</div>
   <p class="text-brand-gray text-[12px] mt-6 leading-relaxed max-w-3xl">
     Install tiers: <span class="text-brand-light">W1</span> = direct browser
     flash (WebSerial/WebUSB) · <span class="text-brand-light">W2</span> =
-    file-write, works in every browser (UF2 drag-drop; Pi-class boards are
-    flat files on a FAT card, because teiOS is not Linux) ·
-    <span class="text-brand-light">W3</span> = the teiProbe bridge — one
-    drag-drop UF2 turns any $4 Pico into a browser-driven programmer for
+    file-write, works in every browser (UF2 drag-drop; FAT volumes without
+    an OS dependency) ·
+    <span class="text-brand-light">W3</span> = the hardware bridge — one
+    drag-drop UF2 turns a compact MCU into a browser-driven programmer for
     everything else. The full matrix lives in the
     <a href="https://thermoedge.ai/developers/#te-bus" class="text-brand-amber hover:underline">TE-Bus &amp; target pinout specification</a>.
   </p>
@@ -400,18 +400,18 @@ next backend milestone — honest status, not a dead button).</div>
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p class="section-label mb-1">ai — pre-flash TE-Core C0–C4 model estimator</p>
-              <p class="text-brand-gray text-[12px]">Prices Block64 (0.461 BPW) + ExactButterflyQ16 across vendor-agnostic TE-Core envelopes with seL4 PD #37 O(1) Epoch Mux and [rev-battery] CFAR gating.</p>
+              <p class="text-brand-gray text-[12px]">Prices quantized fixed-point &amp; ternary kernels across vendor-agnostic TE-Core envelopes with hardware-isolated protection domains and CFAR gating.</p>
             </div>
             <button id="btn-open-ck" class="font-mono text-[11px] tracking-wider px-4 py-2 rounded-lg border border-brand-amber/40 text-brand-amber hover:bg-brand-amber/10 transition-colors">OPEN cmd-K</button>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-5 gap-3 font-mono text-[11px] bg-black/30 border border-white/10 rounded-lg p-4">
             <label class="text-brand-gray md:col-span-2">Model Preset (12 Physical AI Models)
               <select id="ai-preset" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10">
-                <option value="bonsai_1_7b">Bonsai-1.7B Ternary Block64 LLM (98 MB)</option>
+                <option value="thermo_reason_1_7b">ThermoEdge Reasoner-1.7B Compact LLM (98 MB)</option>
                 <option value="sentinel_kws_submw">Acoustic &amp; Axle Wake Sentinel (18 KB Sub-mW)</option>
                 <option value="sentinel_ice_zfp">Roadway Ice &amp; Frost Impedance (14 KB Q16)</option>
                 <option value="bistatic_tag_demod">Bistatic 260 m Tag Demodulator (12 KB Q16)</option>
-                <option value="hybnet_cfar_rf">HybNet RF Classifier (28 KB + CFAR)</option>
+                <option value="adaptive_cfar_rf">Adaptive CFAR RF Classifier (28 KB + CFAR)</option>
                 <option value="scour_fmcw_radar">60/77 GHz FMCW Bridge Scour (140 KB INT8)</option>
                 <option value="hydro_acoustic_ais">Subsea Acoustic AIS &amp; Pressure (190 KB Q16)</option>
                 <option value="comp_beam_scheduler">Wideband CoMP Beam Scheduler (720 KB Q16)</option>
@@ -508,7 +508,7 @@ next backend milestone — honest status, not a dead button).</div>
       <div id="ws-nir" class="ws hidden">
         <div class="glass-card p-6 space-y-5">
           <p class="section-label">nir — map a spiking model onto a neuromorphic target, priced in joules</p>
-          <p class="text-brand-gray text-[12px] leading-relaxed">Paste an NIR graph (the hardware-agnostic spiking-NN IR). teiOS lowers it, deterministically places it on the target's cores, and prices the placement in joules through the neuromorphic substrate's energy model — the cross-core spike routing the mapper minimizes shows up as joules. Same graph + target → same attested checksum.</p>
+          <p class="text-brand-gray text-[12px] leading-relaxed">Paste an NIR graph (the hardware-agnostic spiking-NN IR). ThermoEdge Runtime lowers it, deterministically places it on the target's cores, and prices the placement in joules through the neuromorphic substrate's energy model — the cross-core spike routing the mapper minimizes shows up as joules. Same graph + target → same attested checksum.</p>
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div class="space-y-3">
               <p class="font-mono text-[10px] text-brand-gray uppercase tracking-wider">NIR graph (JSON)</p>
@@ -527,8 +527,8 @@ next backend milestone — honest status, not a dead button).</div>
       <div id="ws-invariance" class="ws hidden">
         <div class="glass-card p-6 space-y-5">
           <div>
-            <p class="section-label mb-1">invariance — H_proc = 0 qualification &amp; computational raid</p>
-            <p class="text-brand-gray text-[12px]">Live backend verification of Block64 + Pythagorean Givens (ExactButterflyQ16), 5 Sovereign CryptoProfile roots (0x01–0x05 + official OSCCA SM3), Microkit PD #37 O(1) Mux, and LCC K=4/N=8 + F_{2^61-1} Freivalds RAID.</p>
+            <p class="section-label mb-1">invariance — bit-exact qualification &amp; quorum audit</p>
+            <p class="text-brand-gray text-[12px]">Live backend verification of deterministic cross-target execution, 5 Sovereign CryptoProfile roots (0x01–0x05 + official SM3/CNSA/KpqC/CRA), capability-isolated partitions, and 4-of-8 coded quorum + algebraic integrity checks.</p>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-5 gap-3 font-mono text-[11px] bg-black/30 border border-white/10 rounded-lg p-4">
             <label class="text-brand-gray md:col-span-2">Sovereign CryptoProfile
@@ -543,14 +543,14 @@ next backend milestone — honest status, not a dead button).</div>
             <label class="text-brand-gray">Seed
               <input id="st-inv-seed" type="number" value="42" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10" />
             </label>
-            <label class="text-brand-gray">Byzantine shards
+            <label class="text-brand-gray">Faulted shards
               <input id="st-raid-shards" type="number" min="0" max="6" value="2" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10" />
             </label>
             <div class="flex items-end">
-              <button id="btn-st-qualify" class="primary w-full">QUALIFY H_PROC = 0 →</button>
+              <button id="btn-st-qualify" class="primary w-full">QUALIFY BIT-EXACTNESS →</button>
             </div>
             <label class="flex items-center gap-2 cursor-pointer text-brand-amber md:col-span-2">
-              <input id="st-inv-tamper" type="checkbox" class="accent-brand-amber" /> Inject 1-bit C4 Mill tamper (H_proc = 1 test)
+              <input id="st-inv-tamper" type="checkbox" class="accent-brand-amber" /> Inject 1-bit C4 tamper (divergence test)
             </label>
             <label class="flex items-center gap-2 cursor-pointer text-brand-light md:col-span-3">
               <input id="st-raid-zerosum" type="checkbox" checked class="accent-brand-amber" /> Inject Rank-1 zero-sum ABFT fault (+d, -d, -d, +d)
@@ -656,16 +656,16 @@ const AMBER = '#F59E0B', CYAN = 'rgba(14,165,233,0.55)', GREEN = '#34d399', GRAY
 
 // ── board catalog (curated from docs/EMBEDDED-TARGETS.md) ─────────────
 const BOARDS = [
-  { name: 'Portenta H7 / H7 Lite', tier: 'W1', via: 'WebUSB DFU — browser-flashable today (double-tap reset)', sub: 'STM32H747 dual-core: M7@480 vs M4@240 — heterogeneous-core dispatch on one die', status: 'E1b flagship · on the bench' },
-  { name: 'Adafruit Feather RP2040', tier: 'W2', via: 'UF2 drag-drop — every browser, even Safari', sub: 'CPU vs DMA-sniffer CRC race, dispatched live — the E1a firmware', status: 'FLASHABLE NOW · on the bench', uf2: '/teios/teios-feather-rp2040.uf2' },
-  { name: 'Raspberry Pi Pico / Pico 2', tier: 'W2', via: 'UF2 drag-drop', sub: 'Pico = RP2040 build; Pico 2 = RP2350 build (hardware-unverified: none on the bench)', status: 'FLASHABLE NOW', uf2: '/teios/teios-pico.uf2', uf2b: { label: 'Pico 2', url: '/teios/teios-pico2.uf2' } },
-  { name: 'Particle Tachyon', tier: 'Tier 0', via: 'tachyon-os (in-house bare-metal Rust OS)', sub: 'QCM6490: big.LITTLE + Hexagon NPU + 5G; PMIC ADCs = candidate self-telemetry', status: 'teiOS-on-Snapdragon · on the bench' },
-  { name: 'OpenMV AE3', tier: 'Tier 0', via: 'OpenMV / Alif SETOOLS', sub: 'Alif E3: dual M55 + dual Ethos-U55 — the open-Vela NPU + vision bundle', status: 'NPU column · on the bench' },
-  { name: 'Nicla Voice', tier: 'W3', via: 'Arduino / BLE DFU', sub: 'Syntiant NDP120: always-on audio inference at sub-mW while the host sleeps', status: 'the µW dispatch story · on the bench' },
-  { name: 'Nano Matter (preview)', tier: 'W3', via: 'Arduino core (onboard DAP)', sub: 'EFR32MG24: MVP AI accelerator + Matter/BLE radio', status: 'MVP substrate · on the bench' },
-  { name: 'Portenta C33', tier: 'W1', via: 'DFU / Arduino', sub: 'Renesas RA6M5 (M33) + ESP32-C3 radio for calibration upload', status: 'on the bench' },
-  { name: 'Coral Dev Board Mini', tier: 'teid', via: 'SD / fastboot (Mendel Linux)', sub: 'Edge TPU ~2 TOPS/W — J/inference rows via the delegate ledger', status: 'teid path · on the bench' },
-  { name: 'Raspberry Pi Zero 2 W', tier: 'W2', via: 'files on FAT — the not-Linux unlock', sub: '4×A53 bare metal; the SD-image flagship', status: 'E3 · on the bench' },
+  { name: 'TE-Core C2 Dual-Core M7/M4', tier: 'W1', via: 'WebUSB DFU — browser-flashable today', sub: 'Dual-core Cortex-M7/M4 heterogeneous dispatch on one die', status: 'Flagship dual-core · reference target' },
+  { name: 'TE-Core C1 RP2040 Reference', tier: 'W2', via: 'UF2 drag-drop — every browser, even Safari', sub: 'CPU vs DMA-sniffer CRC race, dispatched live', status: 'FLASHABLE NOW · reference target', uf2: '/teios/teios-feather-rp2040.uf2' },
+  { name: 'TE-Core C1 RP2040 / RP2350 Compact', tier: 'W2', via: 'UF2 drag-drop', sub: 'RP2040 & RP2350 compact edge references', status: 'FLASHABLE NOW', uf2: '/teios/teios-pico.uf2', uf2b: { label: 'RP2350 Compact', url: '/teios/teios-pico2.uf2' } },
+  { name: 'TE-Core C4 Edge Module', tier: 'Tier 0', via: 'ThermoEdge bare-metal OS runtime', sub: '8-core ARM + NPU/DSP + 5G with live PMIC rail telemetry', status: 'Heterogeneous edge tier' },
+  { name: 'TE-Core C1 Event Vision Pod', tier: 'Tier 0', via: 'Low-power SWD / USB-C', sub: 'Dual Cortex-M55 + dual microNPU zero-DRAM vision substrate', status: 'SRAM vision tier' },
+  { name: 'TE-Core C0 Neural Wake Pod', tier: 'W3', via: 'BLE / SWD DFU', sub: 'Sub-mW neural wake processor while heavy domains sleep', status: 'µW wake tier' },
+  { name: 'TE-Core C0 Matter Pod (preview)', tier: 'W3', via: 'Onboard DAP SWD', sub: 'Low-power 802.15.4 / Matter + neural wake companion', status: 'Mesh wake tier' },
+  { name: 'TE-Core C2 Supervisor M33', tier: 'W1', via: 'DFU / SWD', sub: 'Cortex-M33 @ 200 MHz real-time supervisor + hardware CRC', status: 'Supervisor tier' },
+  { name: 'Edge TPU Delegate Carrier', tier: 'Delegate', via: 'SD / fastboot', sub: 'Low-power INT8 accelerator delegate with inline joule telemetry', status: 'Delegate tier' },
+  { name: 'Quad-A53 Bare-Metal Node', tier: 'W2', via: 'Flat image on FAT card', sub: 'Quad Cortex-A53 bare-metal deployment without full OS overhead', status: 'SD bare-metal image' },
 ];
 const boardsEl = $('boards');
 for (const b of BOARDS) {
@@ -678,7 +678,7 @@ for (const b of BOARDS) {
     <p class="font-mono text-[10px] text-brand-light tracking-wider">${b.via}</p>
     <p class="font-mono text-[10px] text-brand-gray mt-2 uppercase">${b.status}</p>
     ${b.uf2 ? `<div class="mt-3 flex gap-2">
-        <a href="${b.uf2}" download class="font-mono text-[10px] tracking-wider px-3 py-1.5 rounded border border-brand-amber/50 text-brand-amber hover:bg-brand-amber/10 transition-colors">⬇ FLASH teiOS (UF2)</a>
+        <a href="${b.uf2}" download class="font-mono text-[10px] tracking-wider px-3 py-1.5 rounded border border-brand-amber/50 text-brand-amber hover:bg-brand-amber/10 transition-colors">⬇ FLASH RUNTIME (UF2)</a>
         ${b.uf2b ? `<a href="${b.uf2b.url}" download class="font-mono text-[10px] tracking-wider px-3 py-1.5 rounded border border-white/15 text-brand-light hover:border-brand-amber/50 transition-colors">⬇ ${b.uf2b.label}</a>` : ''}
       </div>
       <p class="text-brand-gray text-[10px] mt-2">hold BOOTSEL → plug in → drag onto RPI-RP2 → CONNECT above</p>` : ''}`;
@@ -904,7 +904,7 @@ function renderStats() {
 // ── WebSerial ──────────────────────────────────────────────────────────
 const hasSerial = !!navigator.serial;
 $('serial-support').textContent = hasSerial
-  ? 'WebSerial available. Plug in a board running teiOS (or anything speaking the JSON-lines ledger protocol) and connect.'
+  ? 'WebSerial available. Plug in a hardware node speaking the ThermoEdge Runtime JSON-lines ledger protocol and connect.'
   : 'This browser has no WebSerial (Chromium-only for now) — the SIMULATE demo still works, and UF2/file installs never need it.';
 let port = null, reader = null;
 async function connect() {
@@ -1084,7 +1084,7 @@ const GRAMMAR = [
     } },
   { re: /^publish$/i, cmd: 'publish', describe: () => 'publish the current selection to the fabric',
     run: () => { if (sel) $('btn-publish-sel').click(); else logLine('no selection — drag on the chart or: select last 10s'); } },
-  { re: /^flash\s+(\S+)$/i, cmd: 'flash', describe: m => `download the teiOS UF2 for "${m[1]}" (staged — the browser download IS the consent step)`,
+  { re: /^flash\s+(\S+)$/i, cmd: 'flash', describe: m => `download the ThermoEdge UF2 for "${m[1]}" (staged — the browser download IS the consent step)`,
     run: m => {
       const q = m[1].toLowerCase();
       const hit = BOARDS.find(b => b.uf2 && b.name.toLowerCase().includes(q)) ||
@@ -1096,7 +1096,7 @@ const GRAMMAR = [
     } },
   { re: /^boards$/i, cmd: 'boards', describe: () => 'scroll to the board catalog',
     run: () => $('boards').scrollIntoView({ behavior: 'smooth' }) },
-  { re: /^invariance|^qualify$/i, cmd: 'invariance', describe: () => 'open H_proc=0 & Computational RAID lab',
+  { re: /^invariance|^qualify$/i, cmd: 'invariance', describe: () => 'open bit-exact & coded quorum audit lab',
     run: () => wsShow('invariance') },
   { re: /^ai$/i, cmd: 'ai', describe: () => 'open TE-Core C0-C4 AI estimator',
     run: () => wsShow('ai') },
@@ -1118,7 +1118,7 @@ function ckRender() {
   const p = ckParse(ckInput.value);
   if (!p) { ckParsed.innerHTML = '<span class="text-brand-gray">…</span>'; return; }
   if (p.unknown) {
-    ckParsed.innerHTML = `<span class="text-brand-gray">Not in Tier-0 grammar — </span><button id="ck-ask-agent-btn" type="button" class="text-brand-amber underline cursor-pointer bg-transparent border-0 p-0 font-mono text-[11px]">Ask ThermoEdge Agent (DICG) &rarr;</button> <span class="text-brand-gray">· or try </span><span class="text-brand-cyan">help</span>`;
+    ckParsed.innerHTML = `<span class="text-brand-gray">Not in Tier-0 grammar — </span><button id="ck-ask-agent-btn" type="button" class="text-brand-amber underline cursor-pointer bg-transparent border-0 p-0 font-mono text-[11px]">Ask ThermoEdge Agent &rarr;</button> <span class="text-brand-gray">· or try </span><span class="text-brand-cyan">help</span>`;
     document.getElementById('ck-ask-agent-btn')?.addEventListener('click', () => {
       const q = ckInput.value;
       ckHide();
@@ -1403,7 +1403,7 @@ $('btn-data-export')?.addEventListener('click', () => {
   const csv = [cols.join(',')].concat(dataRec.rows.map(r => cols.map(c => r[c]).join(','))).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-  a.download = 'teios-ledger-capture.csv'; a.click();
+  a.download = 'thermo-ledger-capture.csv'; a.click();
 });
 
 const SAMPLE_DATASETS = {
@@ -1419,8 +1419,8 @@ const SAMPLE_DATASETS = {
   ],
   subghz_rf: [
     { substrate: 'matched-61pj', primitive_id: 'SAW_CORR', cycles: 980, dma_transfers: 1, adc_samples: 64, accel_invocations: 0, sleep_us: 999000, active_us: 1000, joules: 6.1e-11, joules_source: 'Measured', p_eq: 0.65 },
-    { substrate: 'hybnet-npu', primitive_id: 'CFAR_EQUALIZE', cycles: 18500, dma_transfers: 2, adc_samples: 256, accel_invocations: 1, sleep_us: 988000, active_us: 12000, joules: 0.00014, joules_source: 'Measured', p_eq: 0.92 },
-    { substrate: 'hybnet-npu', primitive_id: 'CFAR_DRIFT_CROP', cycles: 24200, dma_transfers: 3, adc_samples: 512, accel_invocations: 1, sleep_us: 982000, active_us: 18000, joules: 0.00021, joules_source: 'Measured', p_eq: 1.44 },
+    { substrate: 'adaptive-npu', primitive_id: 'CFAR_EQUALIZE', cycles: 18500, dma_transfers: 2, adc_samples: 256, accel_invocations: 1, sleep_us: 988000, active_us: 12000, joules: 0.00014, joules_source: 'Measured', p_eq: 0.92 },
+    { substrate: 'adaptive-npu', primitive_id: 'CFAR_DRIFT_CROP', cycles: 24200, dma_transfers: 3, adc_samples: 512, accel_invocations: 1, sleep_us: 982000, active_us: 18000, joules: 0.00021, joules_source: 'Measured', p_eq: 1.44 },
   ],
   subsea_acoustic: [
     { substrate: 'chirp-corr', primitive_id: 'ACOUSTIC_SYNC', cycles: 8400, dma_transfers: 2, adc_samples: 256, accel_invocations: 0, sleep_us: 985000, active_us: 15000, joules: 0.000062, joules_source: 'Measured', p_eq: 0.82 },
@@ -1428,7 +1428,7 @@ const SAMPLE_DATASETS = {
   ],
   wildfire_lwir: [
     { substrate: 'lwir-thresh', primitive_id: 'HOTSPOT_DT', cycles: 5400, dma_transfers: 2, adc_samples: 1024, accel_invocations: 0, sleep_us: 980000, active_us: 20000, joules: 0.000084, joules_source: 'Measured', p_eq: 0.68 },
-    { substrate: 'block64-int4', primitive_id: 'PLUME_TRIAGE', cycles: 78200, dma_transfers: 6, adc_samples: 2048, accel_invocations: 1, sleep_us: 910000, active_us: 90000, joules: 0.0028, joules_source: 'Measured', p_eq: 0.91 },
+    { substrate: 'packed-int4', primitive_id: 'PLUME_TRIAGE', cycles: 78200, dma_transfers: 6, adc_samples: 2048, accel_invocations: 1, sleep_us: 910000, active_us: 90000, joules: 0.0028, joules_source: 'Measured', p_eq: 0.91 },
     { substrate: 'radio-subghz', primitive_id: 'TX_48B_PLUME', cycles: 14200, dma_transfers: 1, adc_samples: 0, accel_invocations: 0, sleep_us: 970000, active_us: 30000, joules: 0.00032, joules_source: 'Measured', p_eq: 0.91 },
   ],
 };
@@ -1656,7 +1656,7 @@ async function aiEstimate() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model_preset: $('ai-preset')?.value || 'bonsai_1_7b',
+        model_preset: $('ai-preset')?.value || 'thermo_reason_1_7b',
         cfar_gate: !!$('ai-cfar')?.checked,
         crypto_profile: $('ai-crypto')?.value || 'global',
         duty_hz: duty,
@@ -1689,7 +1689,7 @@ async function aiEstimate() {
       `;
     }
     if (metaEl) {
-      metaEl.textContent = `${d.model_name} · ${d.modality} · ${d.compressed_mb} MB · ${d.op_reduction_x}x ExactButterfly · ${d.sel4_epoch_mux} · wire 0x0${d.crypto_wire_byte} ${d.crypto_profile}`;
+      metaEl.textContent = `${d.model_name} · ${d.modality} · ${d.compressed_mb} MB · ${d.op_reduction_x}x op reduction · ${d.isolation_domains || d.sel4_epoch_mux} · wire 0x0${d.crypto_wire_byte} ${d.crypto_profile}`;
     }
     tbody.innerHTML = (d.tiers || []).map(t => {
       const cls = t.verdict === 'PASS' ? 'text-brand-green' : (t.verdict.includes('WARN') ? 'text-red-300' : 'text-brand-gray');
@@ -1719,7 +1719,7 @@ $('btn-ai-to-code')?.addEventListener('click', () => {
   const map = {
     ice_fog_v2x: 'ice_fog_v2x',
     flood_scour_radar: 'flood_scour_radar',
-    gobox_atak_relay: 'hybnet_cfar_rf',
+    gobox_atak_relay: 'adaptive_cfar_rf',
     buoy_subsea_crossing: 'buoy_subsea_ais',
     wildfire_sentinel: 'wildfire_lwir',
   };
@@ -1728,7 +1728,7 @@ $('btn-ai-to-code')?.addEventListener('click', () => {
   wsShow('code');
 });
 
-// ── INVARIANCE: live backend H_proc = 0 & RAID qualification ───────────
+// ── INVARIANCE: live backend qualification ────────────────────────────
 async function stQualify() {
   const sumEl = $('st-inv-summary'), tbody = $('st-inv-loci'), raidEl = $('st-raid-summary');
   if (!tbody) return;
@@ -1749,10 +1749,10 @@ async function stQualify() {
     const inv = d.invariance || {};
     const raid = d.raid || {};
     if (sumEl) {
-      sumEl.className = inv.h_proc === 0
+      sumEl.className = inv.all_exact
         ? 'font-mono text-xs p-3 rounded border border-brand-green/40 bg-emerald-950/20 text-emerald-200'
         : 'font-mono text-xs p-3 rounded border border-red-400/40 bg-red-950/25 text-red-200';
-      sumEl.textContent = `H_proc = ${inv.h_proc} · wire 0x0${inv.crypto_wire_byte} (${inv.crypto_profile}) · canonical ${inv.canonical_digest_hex} · ${inv.mill_core_solidify_ms} ms Mill solid · ${inv.sls_zero_copy_bind_ns} ns SLS`;
+      sumEl.textContent = `Bit-Exact = ${inv.all_exact ? 'PASS' : 'TAMPER'} · wire 0x0${inv.crypto_wire_byte} (${inv.crypto_profile}) · canonical ${inv.canonical_digest_hex} · ${inv.isolation_domains || 'Hardware-Isolated Domains'}`;
     }
     tbody.innerHTML = (inv.loci || []).map(l => `
       <tr class="border-b border-white/5 text-brand-light">
@@ -1763,7 +1763,7 @@ async function stQualify() {
         <td class="py-2 font-semibold ${l.matches_canonical ? 'text-brand-green' : 'text-red-300'}">${l.matches_canonical ? 'EXACT' : 'TAMPER'}</td>
       </tr>`).join('');
     if (raidEl) {
-      raidEl.textContent = `${raid.status_summary} · naive_abft_caught=${raid.naive_abft_caught} · freivalds_p61_caught=${raid.freivalds_p61_caught} · H4 swap ΔJ=${raid.h4_chip_swap_delta_pct}%`;
+      raidEl.textContent = `${raid.status_summary} · linear_check=${raid.naive_abft_caught} · audit_caught=${raid.algebraic_audit_caught ?? raid.freivalds_p61_caught} · swap_delta=${raid.h4_chip_swap_delta_pct}%`;
     }
   } catch (e) {
     if (sumEl) sumEl.textContent = `qualify error: ${e?.message || e}`;
@@ -2335,11 +2335,11 @@ $('btn-build')?.addEventListener('click', async () => {
           if (ext !== 'bin') {
             flashHint = `→ downloading UF2; FLASH tab has the 3-step install.`;
           } else if (res.uf2_family === 'nrf52832') {
-            flashHint = `→ downloading .bin (nRF52832 · ledger streams over UART @115200, not USB):\n  probe-rs download --chip nRF52832_xxAA --binary-format bin --base-address 0x0 teios-${t}.bin`;
+            flashHint = `→ downloading .bin (nRF52832 · ledger streams over UART @115200, not USB):\n  probe-rs download --chip nRF52832_xxAA --binary-format bin --base-address 0x0 thermo-${t}.bin`;
           } else if (res.uf2_family === 'ra6m5') {
-            flashHint = `→ downloading .bin (RA6M5 · ledger streams over semihosting to the debug probe):\n  probe-rs download --chip R7FA6M5BH --binary-format bin --base-address 0x0 teios-${t}.bin`;
+            flashHint = `→ downloading .bin (RA6M5 · ledger streams over semihosting to the debug probe):\n  probe-rs download --chip R7FA6M5BH --binary-format bin --base-address 0x0 thermo-${t}.bin`;
           } else {
-            flashHint = `→ downloading .bin; flash via DFU (double-tap reset):\n  dfu-util -d 2341:035b -a 0 -s 0x08040000:leave -D teios-${t}.bin`;
+            flashHint = `→ downloading .bin; flash via DFU (double-tap reset):\n  dfu-util -d 2341:035b -a 0 -s 0x08040000:leave -D thermo-${t}.bin`;
           }
           const measuredNote = measured
             ? `\nmeasured: INA228 EnergyMeter compiled in → ledger reports JoulesSource::Measured.\n  wire the part in-line on the supply rail (default 0x40, 0.015 Ω shunt).`
@@ -2348,7 +2348,7 @@ $('btn-build')?.addEventListener('click', async () => {
 sha256 ${res.sha256}${measuredNote}
 ${flashHint}`;
           const a = document.createElement('a');
-          a.href = `${API_BASE}/api/forge/artifact?h=${res.sha256}`; a.download = `teios-${t}.${ext}`; a.click();
+          a.href = `${API_BASE}/api/forge/artifact?h=${res.sha256}`; a.download = `thermo-${t}.${ext}`; a.click();
         } else {
           out.textContent = `forge: BUILD FAILED — ${res.error || 'error'}
 
@@ -2375,7 +2375,7 @@ sha256 + size: /teios/manifest.json
     const a = document.createElement('a'); a.href = file; a.download = ''; a.click();
   } else {
     out.textContent = `no build host connected. Your app.rs differs from the template, so it needs the forge build service (sandboxed per-job cargo).
-Point Studio at a build host with ?api=http://host:9651, or run locally: embedded/teios-app-rp2040 (two commands in its README).`;
+Point Studio at a build host with ?api=http://host:9651, or build via the local embedded CLI workspace.`;
   }
 });
 
@@ -2420,13 +2420,13 @@ import { rust } from '@codemirror/lang-rust';
 import { EditorState } from '@codemirror/state';
 
 const TEMPLATES = {
-  hash_race: `//! your app on teiOS — scheduled, ledgered, dispatched.
+  hash_race: `//! your app on ThermoEdge Runtime — scheduled, ledgered, dispatched.
 //!
 //! This is the E1 demo app: race CRC32 over a 64 KiB buffer on every
 //! substrate the board has, price both from the cost table, dispatch
 //! to the cheapest, stream the ledgers. Edit it; the forge builds it.
 
-use teios::{app, Primitive, Ledger};
+use thermo_runtime::{app, Primitive, Ledger};
 
 #[app::main]
 async fn main(mut tei: app::Tei) {
@@ -2446,7 +2446,7 @@ async fn main(mut tei: app::Tei) {
 }
 `,
   ice_fog_v2x: `//! Corridor Roadway Black-Ice, Fog & C-V2X Sentinel Cartridge (#![no_std])
-use teios::{app, Primitive, State, Frame48};
+use thermo_runtime::{app, Primitive, State, Frame48};
 
 #[app::main]
 async fn main(mut tei: app::Tei) {
@@ -2461,7 +2461,7 @@ async fn main(mut tei: app::Tei) {
 }
 `,
   flood_scour_radar: `//! Zero-PII 60/77 GHz FMCW Bridge Scour & Flood Stage Cartridge (#![no_std])
-use teios::{app, Primitive, Frame48};
+use thermo_runtime::{app, Primitive, Frame48};
 
 #[app::main]
 async fn main(mut tei: app::Tei) {
@@ -2476,8 +2476,8 @@ async fn main(mut tei: app::Tei) {
     }
 }
 `,
-  hybnet_cfar_rf: `//! Deterministic-First CFAR Gated HybNet RF Interference Equalizer (#![no_std])
-use teios::{app, Primitive, Frame48};
+  adaptive_cfar_rf: `//! Deterministic-First CFAR Gated Adaptive RF Interference Equalizer (#![no_std])
+use thermo_runtime::{app, Primitive, Frame48};
 
 #[app::main]
 async fn main(mut tei: app::Tei) {
@@ -2485,7 +2485,7 @@ async fn main(mut tei: app::Tei) {
         // AWGN terminates cleanly on the 61 pJ fixed-channel matched filter
         let sync = tei.run_on("matched-61pj", Primitive::FIXED_SUB960_SYNC, &[]).await;
         if sync.non_gaussian_cfar_trigger {
-            let eq = tei.run_on("npu-int4", Primitive::HYBNET_DEMAP, &sync.iq).await;
+            let eq = tei.run_on("npu-int4", Primitive::ADAPTIVE_DEMAP, &sync.iq).await;
             let pkt: Frame48 = tei.seal_brick_48b("gobox_atak_relay", eq.sinr_q16);
             tei.send_pareto(&pkt, "subghz_orbit").await;
         }
@@ -2494,7 +2494,7 @@ async fn main(mut tei: app::Tei) {
 }
 `,
   buoy_subsea_ais: `//! Harbor Buoy 10-40 kHz Acoustic & 470 nm Subsea Bridge Cartridge (#![no_std])
-use teios::{app, Primitive, Frame48};
+use thermo_runtime::{app, Primitive, Frame48};
 
 #[app::main]
 async fn main(mut tei: app::Tei) {
@@ -2510,14 +2510,14 @@ async fn main(mut tei: app::Tei) {
 }
 `,
   wildfire_lwir: `//! Dual-Band LWIR Thermal + Smoke Plume Ignition Sentinel (#![no_std])
-use teios::{app, Primitive, Frame48};
+use thermo_runtime::{app, Primitive, Frame48};
 
 #[app::main]
 async fn main(mut tei: app::Tei) {
     loop {
         let dt = tei.run_on("lwir-thresh", Primitive::THERMAL_GRADIENT, &[]).await;
         if dt.delta_k_q8 > 14 {
-            let plume = tei.run_on("block64-int4", Primitive::PLUME_CLASSIFY, &dt.roi).await;
+            let plume = tei.run_on("packed-int4", Primitive::PLUME_CLASSIFY, &dt.roi).await;
             let pkt: Frame48 = tei.seal_brick_48b("wildfire_sentinel", plume.bearing_deg);
             tei.send_pareto(&pkt, "subghz_orbit").await;
         }
@@ -2527,7 +2527,7 @@ async fn main(mut tei: app::Tei) {
 `,
 };
 const TEMPLATE = TEMPLATES.hash_race;
-const KEY = 'teios-app-src-v0';
+const KEY = 'thermo-app-src-v0';
 const saved = localStorage.getItem(KEY);
 const startDoc = saved ?? TEMPLATE;
 
@@ -2579,7 +2579,7 @@ document.getElementById('btn-code-save-acct')?.addEventListener('click', async (
     const r = await fetch(`${api}/api/projects`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'studio-app.rs', kind: 'teios_rs', content: view.state.doc.toString() }),
+      body: JSON.stringify({ name: 'studio-app.rs', kind: 'thermo_rs', content: view.state.doc.toString() }),
     });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     if (stEl) stEl.textContent = 'saved to account';

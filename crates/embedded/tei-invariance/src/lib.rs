@@ -60,7 +60,7 @@ impl ProvenanceBadge {
     pub const fn summary(self) -> &'static str {
         match self {
             Self::PhysicalSilicon => "Executed & measured on physical CPUs, GPUs, NPUs, FPGAs, SNNs & live JTAG EL3 HIL",
-            Self::BareMetalEl2Bsp => "seL4 Microkit 2.1.0 zero-write passive-gate CapDL firmware across ARMv8/RISC-V EL2 BSPs",
+            Self::BareMetalEl2Bsp => "Formally verified capability-isolated firmware across ARMv8/RISC-V EL2 BSPs",
             Self::FormalLean4Kani => "Choice-free Lean 4.36.0 (0 sorry, 0 Classical.choice) + Kani 0.68.0 MIR + EQY equivalence",
             Self::OpenPdkSignOff => "OpenROAD/OpenSTA/ngspice SPEF DRC=0, LVS=0 sign-off (Sky130/GF180/SG13G2/22FDX/7nm)",
             Self::CompactModelSim => "Verilog-A/.osdi & KLayout compact-model simulation (beyond-CMOS pre-fab bounds)",
@@ -353,7 +353,7 @@ impl LocusSchedule {
             Self::C1DualNpuTile8 => "Dual Micro-NPU MAC Tiled (2x8)",
             Self::C2SimdLane4 => "4-Lane Packed SIMD Vector (4x4)",
             Self::C3WgslWorkgroup16 => "16-Thread Workgroup Shared-Mem (WGSL)",
-            Self::C4LiquidMillAsic => "Multiplier-Free Spatial Mill Core (ASIC)",
+            Self::C4LiquidMillAsic => "Ultra-Low-Power Spatial Array (ASIC)",
         }
     }
 

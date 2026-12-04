@@ -1,5 +1,6 @@
 ---
 import '../styles/global.css';
+import ThemeToggle from '../components/ThemeToggle.astro';
 interface Props {
   title?: string;
   description?: string;
@@ -7,7 +8,7 @@ interface Props {
 }
 const {
   title = 'ThermoEdge Console & Studio',
-  description = 'Passwordless ThermoEdge workbench: Passkey & Email access, TEI Studio, Cloud Corridor Runner, Firmware Forge, Sovereign Fleet Controls, and Connected Portals.',
+  description = 'Passwordless ThermoEdge workbench: Passkey & Email access, ThermoEdge Studio, Cloud Corridor Runner, Firmware Forge, Sovereign Fleet Controls, and Connected Portals.',
   authGate = true,
 } = Astro.props;
 ---
@@ -15,10 +16,24 @@ const {
 <html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0A0A0F" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#FAFBFC" media="(prefers-color-scheme: light)" />
+    <meta name="color-scheme" content="dark light" />
     <meta name="description" content={description} />
-    <title>{title} · ThermoEdge</title>
+    <title>{title} | ThermoEdge</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <script is:inline>
+      (function () {
+        var stored = localStorage.getItem('oe-theme');
+        var theme = stored && ['dark', 'light', 'auto'].indexOf(stored) !== -1 ? stored : 'dark';
+        if (theme === 'auto') theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.style.colorScheme = theme;
+      })();
+    </script>
     <script is:inline>
       (function () {
         if (window.__teiAuth) return;
@@ -285,37 +300,66 @@ const {
       })();
     </script>
   </head>
-  <body class="min-h-screen flex flex-col overflow-x-hidden">
-    <header class="border-b border-brand-border">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
-        <a href="https://thermoedge.ai" class="no-underline flex items-baseline gap-2.5 shrink-0">
-          <span class="font-display text-lg font-bold tracking-tight text-brand-white">Thermo<span class="text-brand-amber">Edge</span></span>
-          <span class="font-mono text-[10px] text-brand-cyan border border-brand-cyan/35 px-2 py-0.5 rounded tracking-[1.5px] uppercase">Console</span>
-        </a>
+  <body class="min-h-screen flex flex-col noise-overlay overflow-x-clip">
+    <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[200] focus:bg-brand-amber focus:text-brand-dark focus:px-4 focus:py-2 focus:rounded-md focus:font-mono focus:text-sm">
+      Skip to main content
+    </a>
 
-        <nav class="font-mono text-[11px] uppercase tracking-wider text-brand-gray flex flex-wrap gap-x-4 gap-y-2 items-center">
-          <a href="/studio" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Studio</a>
-          <a href="/cloud" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Cloud</a>
-          <a href="/" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Dispatcher</a>
-          <a href="/run" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Runner</a>
-          <a href="https://thermoedge.ai/fleet/" class="hover:text-brand-cyan transition-colors no-underline whitespace-nowrap">Fleet ↗</a>
-          <a href="https://thermoedge.ai/planner/" class="hover:text-brand-cyan transition-colors no-underline whitespace-nowrap">Planner ↗</a>
-          <a href="/about" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">About</a>
-        </nav>
+    <div class="grid-bg fixed inset-0 pointer-events-none z-0" aria-hidden="true"></div>
 
-        <div id="tei-nav-account" class="flex flex-wrap items-center gap-2 font-mono text-[11px] shrink-0">
-          <button id="tei-nav-agent-btn" type="button" class="px-2.5 py-1 rounded border border-brand-amber/45 bg-brand-amber/10 text-brand-amber hover:bg-brand-amber/20 transition-colors cursor-pointer">⚡ Agent</button>
-          <span id="tei-nav-user" class="hidden text-brand-light px-2.5 py-1 rounded border border-brand-border bg-white/[0.03] max-w-[165px] truncate"></span>
-          <button id="tei-nav-portals-btn" type="button" class="hidden px-2.5 py-1 rounded border border-brand-amber/40 text-brand-amber hover:bg-brand-amber/10 transition-colors cursor-pointer">Portals</button>
-          <button id="tei-nav-add-passkey" type="button" class="hidden px-2.5 py-1 rounded border border-white/15 text-brand-light hover:border-brand-cyan/50 transition-colors cursor-pointer">+ Passkey</button>
-          <button id="tei-nav-keys-btn" type="button" class="hidden px-2.5 py-1 rounded border border-brand-cyan/40 text-brand-cyan hover:bg-brand-cyan/10 transition-colors cursor-pointer">CLI Keys</button>
-          <button id="tei-nav-logout-btn" type="button" class="hidden px-2.5 py-1 rounded border border-white/15 text-brand-gray hover:text-brand-white hover:border-white/30 transition-colors cursor-pointer">Sign Out</button>
-          <a id="tei-nav-signin-link" href="/studio" class="hidden px-3 py-1 rounded bg-brand-amber text-brand-dark font-semibold no-underline hover:bg-brand-gold transition-colors">Sign In</a>
+    <nav id="nav" aria-label="Main navigation" class="nav-glass fixed top-0 left-0 right-0 z-100 px-4 sm:px-6 lg:px-10 py-3 flex flex-nowrap justify-between items-center gap-3 transition-colors duration-300">
+      <a href="https://thermoedge.ai" aria-label="ThermoEdge home" class="no-underline flex items-center gap-2 shrink-0 whitespace-nowrap">
+        <span class="font-display text-[19px] sm:text-[21px] font-bold tracking-tight text-brand-white">Thermo<span class="text-brand-amber">Edge</span></span>
+        <span class="font-mono text-[10px] text-brand-cyan border border-brand-cyan/35 px-2 py-0.5 rounded tracking-[1.5px] uppercase">Studio</span>
+      </a>
+
+      <div class="flex flex-nowrap items-center gap-2 sm:gap-3 shrink-0">
+        <div class="hidden xl:flex flex-nowrap items-center gap-4 whitespace-nowrap mr-1">
+          <a href="/studio" class="inline-flex items-center min-h-[36px] font-body text-[13.5px] font-medium text-brand-slate hover:text-brand-white transition-colors no-underline">Studio</a>
+          <a href="/cloud" class="inline-flex items-center min-h-[36px] font-body text-[13.5px] font-medium text-brand-slate hover:text-brand-white transition-colors no-underline">Cloud</a>
+          <a href="https://thermoedge.ai/fleet/" class="inline-flex items-center min-h-[36px] font-body text-[13.5px] font-medium text-brand-slate hover:text-brand-white transition-colors no-underline">Fleet</a>
+          <a href="https://thermoedge.ai/planner/" class="inline-flex items-center min-h-[36px] font-body text-[13.5px] font-medium text-brand-slate hover:text-brand-white transition-colors no-underline">Planner</a>
+          <span class="h-4 w-px bg-brand-border" aria-hidden="true"></span>
+          <a href="https://thermoedge.ai" class="inline-flex items-center min-h-[36px] font-body text-[13px] text-brand-slate hover:text-brand-white transition-colors no-underline">Overview</a>
+          <a href="https://corridor.thermoedge.ai" class="inline-flex items-center min-h-[36px] font-body text-[13px] text-brand-slate hover:text-brand-white transition-colors no-underline">Corridor</a>
         </div>
-      </div>
-    </header>
 
-    <main class="flex-1">
+        <div id="tei-nav-account" class="flex flex-nowrap items-center gap-2 font-mono text-[11.5px] shrink-0">
+          <button id="tei-nav-agent-btn" type="button" class="inline-flex items-center min-h-[36px] px-3 py-1 rounded-md border border-brand-amber/40 bg-brand-amber/10 text-brand-amber font-semibold hover:bg-brand-amber/20 transition-colors cursor-pointer whitespace-nowrap">Agent</button>
+          <span id="tei-nav-user" class="hidden text-brand-light px-2.5 py-1 rounded-md border border-brand-border bg-white/[0.03] max-w-[150px] truncate"></span>
+          <button id="tei-nav-portals-btn" type="button" class="hidden items-center min-h-[36px] px-2.5 py-1 rounded-md border border-brand-amber/40 text-brand-amber hover:bg-brand-amber/10 transition-colors cursor-pointer whitespace-nowrap">Portals</button>
+          <button id="tei-nav-add-passkey" type="button" class="hidden items-center min-h-[36px] px-2.5 py-1 rounded-md border border-brand-border text-brand-light hover:border-brand-cyan/50 transition-colors cursor-pointer whitespace-nowrap">+ Passkey</button>
+          <button id="tei-nav-keys-btn" type="button" class="hidden items-center min-h-[36px] px-2.5 py-1 rounded-md border border-brand-cyan/40 text-brand-cyan hover:bg-brand-cyan/10 transition-colors cursor-pointer whitespace-nowrap">CLI Keys</button>
+          <button id="tei-nav-logout-btn" type="button" class="hidden items-center min-h-[36px] px-2.5 py-1 rounded-md border border-brand-border text-brand-gray hover:text-brand-white transition-colors cursor-pointer whitespace-nowrap">Sign Out</button>
+          <a id="tei-nav-signin-link" href="/studio" class="hidden items-center min-h-[36px] px-3.5 py-1 rounded-md bg-brand-amber text-brand-dark font-semibold no-underline hover:bg-brand-gold transition-colors whitespace-nowrap">Sign In</a>
+        </div>
+
+        <div class="flex items-center pl-1 sm:pl-2 border-l border-brand-border">
+          <ThemeToggle />
+        </div>
+
+        <details class="oe-nav-dd xl:hidden relative">
+          <summary aria-label="Open navigation menu" class="inline-flex items-center justify-center gap-1 min-h-[38px] px-3 py-1.5 rounded-md border border-brand-border bg-white/[0.04] font-body text-[13px] font-medium text-brand-white cursor-pointer select-none whitespace-nowrap">
+            <span>Menu</span>
+            <span class="oe-nav-dd-caret text-[10px] text-brand-amber transition-transform" aria-hidden="true">&#9662;</span>
+          </summary>
+          <div class="oe-nav-dd-panel">
+            <a href="/studio" class="oe-nav-dd-link">Studio Workbench</a>
+            <a href="/cloud" class="oe-nav-dd-link">Cloud Corridor Runner</a>
+            <a href="/" class="oe-nav-dd-link">Workload Profiler</a>
+            <a href="/run" class="oe-nav-dd-link">Execution Explorer</a>
+            <div class="oe-nav-dd-sep" role="separator"></div>
+            <a href="https://thermoedge.ai/fleet/" class="oe-nav-dd-link text-brand-cyan">Fleet Console</a>
+            <a href="https://thermoedge.ai/planner/" class="oe-nav-dd-link">Corridor Planner</a>
+            <a href="https://thermoedge.ai" class="oe-nav-dd-link">ThermoEdge Overview</a>
+            <a href="https://corridor.thermoedge.ai" class="oe-nav-dd-link">Corridor</a>
+            <a href="https://orbit.thermoedge.ai" class="oe-nav-dd-link">Orbit</a>
+          </div>
+        </details>
+      </div>
+    </nav>
+
+    <main id="main" class="flex-1 pt-[60px] lg:pt-[64px] relative z-10">
       {authGate ? (
         <>
           <section id="tei-auth-gate" class="max-w-xl mx-auto px-4 sm:px-6 pt-12 pb-20">
@@ -476,14 +520,66 @@ const {
       </div>
     </div>
 
-    <footer class="border-t border-brand-border mt-16">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8 text-brand-gray font-mono text-[11px] tracking-wider uppercase flex flex-wrap items-center justify-between gap-3">
-        <p>ThermoEdge · Apache 2.0 Rust Runtime · H_proc = 0 &amp; [rev-battery]</p>
-        <p class="flex flex-wrap gap-4">
-          <a href="https://thermoedge.ai" class="hover:text-brand-amber no-underline">thermoedge.ai</a>
-          <a href="https://thermoedge.ai/simulations/" class="hover:text-brand-amber no-underline">Simulations</a>
-          <a href="https://corridor.thermoedge.ai" class="hover:text-brand-amber no-underline">Corridor</a>
-          <a href="https://orbit.thermoedge.ai" class="hover:text-brand-amber no-underline">Orbit</a>
+    <footer class="relative z-10 border-t border-brand-border px-6 md:px-10 py-12" role="contentinfo">
+      <div class="max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-start gap-10">
+        <div class="max-w-sm">
+          <div class="font-display text-base font-bold text-brand-white mb-2.5">
+            Thermo<span class="text-brand-amber">Edge</span> &middot; Studio &amp; Cloud
+          </div>
+          <p class="font-body text-[13px] text-brand-slate leading-relaxed">
+            Zero-install hardware workbench, cloud outage runner, and energy-verified fleet operations.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-8 sm:gap-10">
+          <div>
+            <div class="font-body text-[12px] font-semibold text-brand-white mb-3">Workbench</div>
+            <div class="space-y-2">
+              <a href="/studio" class="block font-body text-[13px] text-brand-amber no-underline hover:text-brand-white transition-colors">Studio IDE</a>
+              <a href="/cloud" class="block font-body text-[13px] text-brand-cyan no-underline hover:text-brand-white transition-colors">Cloud Runner</a>
+              <a href="/" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">Workload Profiler</a>
+              <a href="/run" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">Execution Explorer</a>
+              <a href="/about" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">Architecture</a>
+            </div>
+          </div>
+
+          <div>
+            <div class="font-body text-[12px] font-semibold text-brand-white mb-3">Platform</div>
+            <div class="space-y-2">
+              <a href="https://thermoedge.ai/gear/" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">Gear Catalog</a>
+              <a href="https://thermoedge.ai/platform/" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">Software Platform</a>
+              <a href="https://thermoedge.ai/apps/" class="block font-body text-[13px] text-brand-cyan no-underline hover:text-brand-white transition-colors">Pure-Rust Apps &amp; Wave</a>
+              <a href="https://thermoedge.ai/models/" class="block font-body text-[13px] text-brand-amber no-underline hover:text-brand-white transition-colors">Models &amp; Datasets</a>
+              <a href="https://thermoedge.ai/agent/" class="block font-body text-[13px] text-brand-amber no-underline hover:text-brand-white transition-colors">ThermoEdge Agent</a>
+            </div>
+          </div>
+
+          <div>
+            <div class="font-body text-[12px] font-semibold text-brand-white mb-3">Systems</div>
+            <div class="space-y-2">
+              <a href="https://thermoedge.ai/fleet/" class="block font-body text-[13px] text-brand-cyan no-underline hover:text-brand-white transition-colors">Fleet Console</a>
+              <a href="https://thermoedge.ai/planner/" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">Corridor Planner</a>
+              <a href="https://corridor.thermoedge.ai" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">Corridor</a>
+              <a href="https://orbit.thermoedge.ai" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">Orbit</a>
+              <a href="https://thermoedge.ai" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">Overview</a>
+            </div>
+          </div>
+
+          <div>
+            <div class="font-body text-[12px] font-semibold text-brand-white mb-3">Legal</div>
+            <div class="space-y-2">
+              <a href="https://thermoedge.ai/company/" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">Company</a>
+              <a href="mailto:contact@thermoedge.ai" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">contact@thermoedge.ai</a>
+              <a href="https://thermoedge.ai/terms/" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">Terms</a>
+              <a href="https://thermoedge.ai/privacy/" class="block font-body text-[13px] text-brand-slate no-underline hover:text-brand-white transition-colors">Privacy</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="max-w-6xl mx-auto mt-10 pt-6 border-t border-brand-border">
+        <p class="font-body text-[12px] text-brand-gray m-0">
+          &copy; {new Date().getFullYear()} Thermodynamic Edge Intelligence, Inc. All rights reserved.
         </p>
       </div>
     </footer>
@@ -847,28 +943,28 @@ const {
         })();
       })();
     </script>
-    <!-- ThermoEdge DHEBH Agent Drawer (⌘J) -->
-    <aside id="tei-agent-drawer" class="hidden fixed bottom-5 right-4 sm:right-6 w-[min(94vw,430px)] max-h-[78vh] flex-col rounded-2xl border border-white/15 bg-[#070a11]/98 backdrop-blur-xl shadow-[0_24px_70px_rgba(0,0,0,0.8)] overflow-hidden z-[150]">
-      <div class="px-4 py-3 border-b border-white/10 bg-white/[0.03] flex items-center justify-between gap-2">
+    <!-- ThermoEdge Agent Drawer (⌘J) -->
+    <aside id="tei-agent-drawer" class="oe-agent-panel hidden fixed bottom-5 right-4 sm:right-6 w-[min(94vw,430px)] max-h-[78vh] flex-col rounded-2xl border border-brand-border bg-[#070a11]/98 backdrop-blur-xl shadow-[0_24px_70px_rgba(0,0,0,0.8)] overflow-hidden z-[150]">
+      <div class="px-4 py-3 border-b border-brand-border bg-white/[0.03] flex items-center justify-between gap-2">
         <div>
           <div class="flex items-center gap-2">
             <span class="font-display text-sm font-bold text-brand-white">ThermoEdge Agent</span>
-            <span class="font-mono text-[9.5px] uppercase px-1.5 py-0.5 rounded bg-brand-amber/15 text-brand-amber border border-brand-amber/30">DHEBH · DICG</span>
+            <span class="font-mono text-[9.5px] uppercase px-1.5 py-0.5 rounded bg-brand-amber/15 text-brand-amber border border-brand-amber/30">Instant Copilot</span>
           </div>
-          <div id="tei-ag-pill" class="font-mono text-[10px] text-brand-cyan">Stage-0 UCB Gate Ready (&lt;1 ms)</div>
+          <div id="tei-ag-pill" class="font-mono text-[10px] text-brand-cyan">Ready (&lt;1 ms)</div>
         </div>
         <div class="flex items-center gap-2">
           <a href="https://thermoedge.ai/agent/" target="_blank" rel="noopener" class="font-mono text-[10px] text-brand-amber no-underline hover:underline">Full UI &nearr;</a>
-          <button id="tei-ag-close" type="button" class="px-2 py-1 rounded border border-white/15 font-mono text-[10px] text-brand-gray hover:text-brand-white cursor-pointer">Esc</button>
+          <button id="tei-ag-close" type="button" class="px-2 py-1 rounded border border-brand-border font-mono text-[10px] text-brand-gray hover:text-brand-white cursor-pointer">Esc</button>
         </div>
       </div>
       <div id="tei-ag-msgs" class="flex-1 overflow-y-auto p-4 space-y-3 min-h-[200px] max-h-[44vh] text-xs font-body text-brand-slate">
-        <div class="rounded-lg border border-white/10 bg-white/[0.02] p-3">
-          Instant deterministic + federated assistant for <span class="font-mono text-brand-white">app.rs</span>, <span class="font-mono text-brand-cyan">TE-Core C0-C4</span> sizing, <span class="font-mono text-brand-amber">corridor.kdl</span>, and blackout sims.
+        <div class="rounded-lg border border-brand-border bg-white/[0.02] p-3">
+          Instant deterministic + workspace copilot for <span class="font-mono text-brand-white">app.rs</span>, <span class="font-mono text-brand-cyan">TE-Core C0-C4</span> sizing, <span class="font-mono text-brand-amber">corridor.kdl</span>, and blackout sims.
         </div>
       </div>
-      <form id="tei-ag-form" class="p-3 border-t border-white/10 bg-black/40 flex gap-2 items-center">
-        <input id="tei-ag-input" type="text" required placeholder="Ask ThermoEdge Agent (⌘J)..." class="flex-1 rounded-lg border border-white/15 bg-brand-navy px-3 py-2 text-xs text-brand-white outline-none focus:border-brand-amber" />
+      <form id="tei-ag-form" class="p-3 border-t border-brand-border bg-white/[0.02] flex gap-2 items-center">
+        <input id="tei-ag-input" type="text" required placeholder="Ask ThermoEdge Agent (⌘J)..." class="flex-1 rounded-lg border border-brand-border bg-brand-navy px-3 py-2 text-xs text-brand-white outline-none focus:border-brand-amber" />
         <button id="tei-ag-send" type="submit" class="px-3.5 py-2 rounded-lg bg-brand-amber text-brand-dark font-mono text-xs font-semibold hover:bg-brand-gold transition-colors cursor-pointer">Run</button>
       </form>
     </aside>
@@ -921,7 +1017,7 @@ const {
             u.textContent = q;
             msgs.appendChild(u);
             if (sendBtn) sendBtn.disabled = true;
-            if (pill) pill.textContent = 'DICG routing...';
+            if (pill) pill.textContent = 'Analyzing...';
             try {
               var base = (window.__teiAuth && window.__teiAuth.apiBase) ? window.__teiAuth.apiBase : '';
               var resp = await window.fetch(base + '/api/agent/turn', {
@@ -931,13 +1027,13 @@ const {
               });
               var d = await resp.json();
               var r = d.receipt || {};
-              if (pill) pill.textContent = (r.selected_tier || 'OK') + ' · ' + (r.gate_elapsed_us || 0) + ' us';
+              if (pill) pill.textContent = (r.selected_mode || 'OK') + ' · ' + (r.elapsed_us || 0) + ' us';
               var a = document.createElement('div');
               a.className = 'rounded-lg border border-brand-cyan/30 bg-white/[0.03] p-3 space-y-1.5';
               var txt = String(d.answer_markdown || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
               a.innerHTML = '<div class="text-brand-light whitespace-pre-wrap">' + txt + '</div>' +
-                '<div class="pt-1.5 border-t border-white/10 font-mono text-[9.5px] text-brand-amber">' +
-                String(r.selected_tier || '') + ' · ' + Number(r.joule_savings_pct || 0).toFixed(1) + '% J saved · sha256:' + String(r.receipt_sha256 || '').slice(0, 10) +
+                '<div class="pt-1.5 border-t border-brand-border font-mono text-[9.5px] text-brand-amber">' +
+                String(r.selected_mode || '') + ' · ' + Number(r.joule_savings_pct || 0).toFixed(1) + '% J saved · sha256:' + String(r.receipt_sha256 || '').slice(0, 10) +
                 '</div>';
               msgs.appendChild(a);
               msgs.scrollTop = msgs.scrollHeight;
@@ -951,6 +1047,21 @@ const {
             }
           });
         }
+        window.addEventListener('scroll', function () {
+          var navEl = document.getElementById('nav');
+          if (navEl) navEl.classList.toggle('scrolled', window.scrollY > 40);
+        }, { passive: true });
+        document.addEventListener('click', function (e) {
+          var t = e.target;
+          document.querySelectorAll('details.oe-nav-dd[open]').forEach(function (det) {
+            if (!t || !det.contains(t) || (t.closest && t.closest('a[href]'))) { det.open = false; }
+          });
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape') {
+            document.querySelectorAll('details.oe-nav-dd[open]').forEach(function (d) { d.open = false; });
+          }
+        });
       })();
     </script>
   </body>

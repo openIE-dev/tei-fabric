@@ -50,6 +50,7 @@ pub struct InvarianceReport {
     pub mill_core_solidify_ms: f64,
     pub sls_zero_copy_bind_ns: f64,
     pub sel4_epoch_mux: String,
+    pub isolation_domains: String,
     pub loci: Vec<LocusVerificationRow>,
 }
 
@@ -64,6 +65,7 @@ pub struct RaidReport {
     pub zero_sum_attack: bool,
     pub naive_abft_caught: bool,
     pub freivalds_p61_caught: bool,
+    pub algebraic_audit_caught: bool,
     pub reconstructed_ok: bool,
     pub mirror_energy_ratio: f64,
     pub h4_chip_swap_delta_pct: f64,
@@ -100,7 +102,7 @@ pub fn build_invariance_report(
             execution_model: sched.execution_model().to_string(),
             digest_hex: digest,
             ops_at_4096: sched.ops_per_vec_at_4096(),
-            op_compression_x: 227.6,
+            op_compression_x: 200.0,
             matches_canonical: matches,
             provenance_badge: badge.to_string(),
         });
@@ -118,8 +120,8 @@ pub fn build_invariance_report(
         canonical_digest_hex,
         mill_core_solidify_ms: 48.0,
         sls_zero_copy_bind_ns: 2.92,
-        sel4_epoch_mux: "Microkit 2.1.0 PD #37 O(1) Epoch Mux (44 PDs + 3 VMs, +0 PD growth)"
-            .to_string(),
+        sel4_epoch_mux: "Hardware-Isolated Protection Domains (Fixed O(1) Domain Table)".to_string(),
+        isolation_domains: "Hardware-Isolated Protection Domains (Fixed O(1) Domain Table)".to_string(),
         loci,
     }
 }
@@ -133,7 +135,7 @@ pub fn build_raid_report(
     let ratio = (res.mirror_energy_ratio_x100 as f64) / 100.0;
     let status_summary = if res.reconstructed_ok {
         format!(
-            "LCC K={}/N={} healed {}/{} Byzantine shard(s) at {:.2}x 5-way mirror energy; F_(2^61-1) Freivalds caught={}",
+            "Coded Quorum ({}-of-{}) healed {}/{} faulted shard(s) at {:.2}x mirror energy; algebraic check={}",
             res.lcc_k,
             res.lcc_n,
             res.corrupted_shards,
@@ -143,15 +145,15 @@ pub fn build_raid_report(
         )
     } else {
         format!(
-            "FAULT EXCEEDED QUORUM: {} corrupted shards exceeded f={} limit; F_(2^61-1) Freivalds raised halt gate",
+            "FAULT EXCEEDED QUORUM: {} corrupted shards exceeded f={} limit; algebraic integrity gate raised",
             res.corrupted_shards, res.fault_tolerance_f
         )
     };
 
     RaidReport {
         ok: true,
-        mode: if mode.trim().is_empty() {
-            "lcc_k4_n8".to_string()
+        mode: if mode.trim().is_empty() || mode.eq_ignore_ascii_case("lcc_k4_n8") {
+            "coded_quorum_4_of_8".to_string()
         } else {
             mode.trim().to_string()
         },
@@ -162,6 +164,7 @@ pub fn build_raid_report(
         zero_sum_attack: res.zero_sum_attack,
         naive_abft_caught: res.naive_abft_caught,
         freivalds_p61_caught: res.freivalds_p61_caught,
+        algebraic_audit_caught: res.freivalds_p61_caught,
         reconstructed_ok: res.reconstructed_ok,
         mirror_energy_ratio: ratio,
         h4_chip_swap_delta_pct: 0.50,
@@ -303,11 +306,11 @@ pub fn model_catalog() -> Vec<ModelCatalogEntry> {
             recommended_brick: "wildfire_sentinel",
         },
         ModelCatalogEntry {
-            id: "hybnet_cfar_rf",
-            name: "HybNet Deterministic-First RF Classifier (CFAR Gated)",
+            id: "adaptive_cfar_rf",
+            name: "Adaptive Event-Gated RF Classifier (CFAR)",
             modality: "Radar & RF",
             pre_gate: "CFAR + 61 pJ matched filter",
-            quantization: "INT4 / ExactQ16",
+            quantization: "INT4 / Bit-Exact DSP",
             params_m: 0.42,
             compressed_mb: 0.028,
             ops_per_infer_g: 0.012,
@@ -322,7 +325,7 @@ pub fn model_catalog() -> Vec<ModelCatalogEntry> {
             name: "Zero-PII 60/77 GHz FMCW Bridge Scour & Velocity Tracker",
             modality: "Radar & RF",
             pre_gate: "Range-Doppler CFAR",
-            quantization: "INT8 / ExactButterflyQ16",
+            quantization: "INT8 / Bit-Exact DSP",
             params_m: 1.8,
             compressed_mb: 0.14,
             ops_per_infer_g: 0.085,
@@ -337,7 +340,7 @@ pub fn model_catalog() -> Vec<ModelCatalogEntry> {
             name: "Subsea Acoustic Vessel AIS & Tsunami Pressure Triage",
             modality: "Maritime & Subsea",
             pre_gate: "Matched chirp detector",
-            quantization: "Q16 / INT8",
+            quantization: "Fixed-Point / INT8",
             params_m: 2.1,
             compressed_mb: 0.19,
             ops_per_infer_g: 0.11,
@@ -352,9 +355,9 @@ pub fn model_catalog() -> Vec<ModelCatalogEntry> {
             name: "Wideband CoMP Cooperative Nulling & Interference Scheduler",
             modality: "Radar & RF",
             pre_gate: "Eigen-residual CFAR",
-            quantization: "Q16 ExactButterfly",
+            quantization: "Bit-Exact Fixed-Point",
             params_m: 12.0,
-            compressed_mb: 0.72,
+            compressed_mb: 0.74,
             ops_per_infer_g: 0.62,
             layers: 10,
             min_core: "TE-Core C2 Standard",
@@ -367,7 +370,7 @@ pub fn model_catalog() -> Vec<ModelCatalogEntry> {
             name: "Dual-Band LWIR Thermal + Smoke Plume Ignition Triage",
             modality: "Vision & LWIR",
             pre_gate: "Hotspot dT threshold",
-            quantization: "Block64 INT4",
+            quantization: "Packed INT4",
             params_m: 6.4,
             compressed_mb: 0.85,
             ops_per_infer_g: 0.55,
@@ -379,10 +382,10 @@ pub fn model_catalog() -> Vec<ModelCatalogEntry> {
         },
         ModelCatalogEntry {
             id: "micro_vision_int4",
-            name: "Corridor Intersection Micro-Vision (Block64 INT4)",
+            name: "Corridor Intersection Micro-Vision (Packed INT4)",
             modality: "Vision & LWIR",
             pre_gate: "Event / radar wake",
-            quantization: "Block64 INT4",
+            quantization: "Packed INT4",
             params_m: 3.2,
             compressed_mb: 1.6,
             ops_per_infer_g: 0.45,
@@ -397,7 +400,7 @@ pub fn model_catalog() -> Vec<ModelCatalogEntry> {
             name: "Offline Tactical Voice-to-CoT XML Extraction Model",
             modality: "Compact Voice/CoT",
             pre_gate: "VAD energy + syllable lock",
-            quantization: "Block64 Ternary",
+            quantization: "Compact Ternary",
             params_m: 180.0,
             compressed_mb: 11.4,
             ops_per_infer_g: 0.38,
@@ -412,7 +415,7 @@ pub fn model_catalog() -> Vec<ModelCatalogEntry> {
             name: "Orbital Hex Tile EO/SAR Maritime & Fire Swath Screener",
             modality: "Reasoning & Orbit",
             pre_gate: "Cloud-mask + CFAR",
-            quantization: "Block64 0.461 BPW",
+            quantization: "Sub-Bit Ternary",
             params_m: 340.0,
             compressed_mb: 24.5,
             ops_per_infer_g: 1.15,
@@ -423,11 +426,11 @@ pub fn model_catalog() -> Vec<ModelCatalogEntry> {
             recommended_brick: "buoy_subsea_crossing",
         },
         ModelCatalogEntry {
-            id: "bonsai_1_7b",
-            name: "Bonsai-1.7B Ternary Block64 LLM (0.461 BPW)",
+            id: "thermo_reason_1_7b",
+            name: "ThermoReason-1.7B Compact Edge LLM",
             modality: "Reasoning & Orbit",
             pre_gate: "Triggered incident triage",
-            quantization: "Block64 0.461 BPW",
+            quantization: "Sub-Bit Ternary",
             params_m: 1700.0,
             compressed_mb: 98.0,
             ops_per_infer_g: 1.8,
@@ -450,7 +453,7 @@ pub async fn get_models_catalog() -> Json<serde_json::Value> {
 }
 
 fn default_model_preset() -> String {
-    "bonsai_1_7b".to_string()
+    "thermo_reason_1_7b".to_string()
 }
 fn default_duty_hz() -> f64 {
     1.0
@@ -518,6 +521,7 @@ pub struct AiEstimateResponse {
     pub crypto_wire_byte: u8,
     pub crypto_suite: String,
     pub sel4_epoch_mux: String,
+    pub isolation_domains: String,
     pub warnings: Vec<String>,
     pub tiers: Vec<AiTierEstimate>,
 }
@@ -525,10 +529,15 @@ pub struct AiEstimateResponse {
 pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
     let profile = CryptoProfile::from_name(&req.crypto_profile);
     let duty = req.duty_hz.clamp(0.01, 100.0);
+    let normalized_preset = match req.model_preset.as_str() {
+        "hybnet_cfar_rf" => "adaptive_cfar_rf",
+        "bonsai_1_7b" => "thermo_reason_1_7b",
+        other => other,
+    };
     let catalog = model_catalog();
     let entry = catalog
         .iter()
-        .find(|m| m.id == req.model_preset)
+        .find(|m| m.id == normalized_preset)
         .unwrap_or_else(|| catalog.last().expect("catalog non-empty"));
 
     let preset_key = entry.id;
@@ -541,9 +550,9 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
     let ops_g = req.ops_per_infer_g.unwrap_or(entry.ops_per_infer_g).max(0.0005);
 
     let mut warnings = Vec::new();
-    if preset_key == "hybnet_cfar_rf" && !req.cfar_gate {
+    if preset_key == "adaptive_cfar_rf" && !req.cfar_gate {
         warnings.push(
-            "W0409: Unconditional neural RF detector (~140 uJ) violates [rev-battery] deterministic-first rule; enable CFAR gate so AWGN stays on 61 pJ correlator".to_string(),
+            "W0409: Unconditional neural RF detector (~140 uJ) violates battery-first deterministic-first rule; enable CFAR gate so AWGN stays on 61 pJ correlator".to_string(),
         );
     }
 
@@ -569,7 +578,7 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
         ("TE-Core C1 Micro", 1.0, 0.25, 110.0, 0.14, "< 150 uW S0_SURVIVE", "S1_LISTEN"),
         ("TE-Core C2 Standard", 2048.0, 4.0, 48.0, 4.5, "< 5 mW S0_SURVIVE", "S2_RELAY"),
         ("TE-Core C3 Pro", 8192.0, 24.0, 26.0, 11.5, "< 12 mW S0 · 18 s S3_BURST", "S3_BURST"),
-        ("TE-Core C4 Max", 65536.0, 100.0, 14.0, 42.0, "< 50 mW S0 · 48 ms Mill Core", "S3_BURST"),
+        ("TE-Core C4 Max", 65536.0, 100.0, 14.0, 42.0, "< 50 mW S0 · High-Throughput Edge Core", "S3_BURST"),
     ];
 
     let mut tiers = Vec::with_capacity(tier_specs.len());
@@ -579,7 +588,7 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
         let ram_utilization_pct = ((compressed_mb / ram_mb) * 100.0 * 10.0).round() / 10.0;
         let latency_ms = (ops_g / tops) * 1000.0;
         let raw_energy_mj = ops_g * pj_per_op; // 1 G-op * 1 pJ/op = 1 mJ
-        let gated_energy_mj = if preset_key == "hybnet_cfar_rf" && req.cfar_gate {
+        let gated_energy_mj = if preset_key == "adaptive_cfar_rf" && req.cfar_gate {
             // 95% of frames terminate at 61 pJ matched filter; 5% invoke neural RF equalizer (~0.14 mJ)
             0.05 * 0.14 + 0.95 * 6.1e-8
         } else {
@@ -592,7 +601,7 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
         let avg_power_mw = base_mw + total_cycle_mj * duty;
         let verdict = if !fits {
             "OVER_RAM"
-        } else if preset_key == "hybnet_cfar_rf" && !req.cfar_gate {
+        } else if preset_key == "adaptive_cfar_rf" && !req.cfar_gate {
             "CFAR_GATE_WARN"
         } else if medium == "raw_stream_antipattern" {
             "RAW_TX_WARN"
@@ -621,8 +630,8 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
     let joint_savings_x = ((raw_stream_mj / ref_cycle) * 10.0).round() / 10.0;
     let impulse_pipeline = vec![
         format!("1. Deterministic Pre-Gate ({})", entry.pre_gate),
-        format!("2. Integer / ExactButterfly DSP ({}, H_proc = 0)", entry.quantization),
-        format!("3. Lowered #![no_std] Kernel ({} layers, {:.3} MB)", entry.layers, compressed_mb),
+        format!("2. Bit-Exact Fixed-Point DSP ({}, Zero Drift)", entry.quantization),
+        format!("3. Compact Embedded Kernel ({} layers, {:.3} MB)", entry.layers, compressed_mb),
         format!("4. Signed Frame Dispatch ({} B via {})", downlink_bytes, if medium == "raw_stream_antipattern" { "RAW STREAM" } else { medium }),
     ];
 
@@ -637,7 +646,7 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
         params_m,
         compressed_mb: (compressed_mb * 1000.0).round() / 1000.0,
         layers: entry.layers,
-        op_reduction_x: 227.6,
+        op_reduction_x: 200.0,
         downlink_medium: medium.to_string(),
         alert_bytes: downlink_bytes,
         raw_equiv_kb: entry.raw_equiv_kb,
@@ -649,7 +658,11 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
         crypto_wire_byte: profile.wire_byte(),
         crypto_suite: profile.seal_suite().to_string(),
         sel4_epoch_mux: format!(
-            "seL4 Microkit 2.1.0 PD #37 O(1) Epoch Mux ({} layers -> +0 PD growth, 29 passive MCS gates)",
+            "Hardware-Isolated Runtime Domains ({} layers · zero cross-tenant bleed)",
+            entry.layers
+        ),
+        isolation_domains: format!(
+            "Hardware-Isolated Runtime Domains ({} layers · zero cross-tenant bleed)",
             entry.layers
         ),
         warnings,
@@ -1135,7 +1148,7 @@ pub fn run_corridor_simulation(req: &CorridorRunRequest) -> CorridorRunResponse 
         .collect();
 
     let corridor_kdl = format!(
-        "corridor \"cloud_{preset_key}_{duration_h}h\" {{\n  crypto-profile \"{}\"\n  raid-policy \"lcc_k4_n8_freivalds_p61\"\n  sub960-policy \"fixed_saw_no_scan\"\n{kdl_nodes}}}",
+        "corridor \"cloud_{preset_key}_{duration_h}h\" {{\n  crypto-profile \"{}\"\n  quorum-policy \"coded_quorum_4_of_8\"\n  sub960-policy \"fixed_saw_no_scan\"\n{kdl_nodes}}}",
         req.crypto_profile
     );
 
@@ -1199,7 +1212,7 @@ pub fn default_fleet_corridor_twin() -> serde_json::Value {
                 "soc_pct": 84.2,
                 "p_eq": 0.72,
                 "active_brick": "ice_fog_v2x",
-                "fw_version": "v1.4.2-teos",
+                "fw_version": "v1.4.2-te",
                 "crypto_profile": "global.blake3_ascon_mldsa65",
                 "h_proc": 0,
                 "pqc_pubkey_fp": fp,
@@ -1214,7 +1227,7 @@ pub fn default_fleet_corridor_twin() -> serde_json::Value {
                 "soc_pct": 91.5,
                 "p_eq": 0.88,
                 "active_brick": "flood_scour_radar",
-                "fw_version": "v1.4.2-teos",
+                "fw_version": "v1.4.2-te",
                 "crypto_profile": "global.blake3_ascon_mldsa65",
                 "h_proc": 0,
                 "pqc_pubkey_fp": fp,
@@ -1229,7 +1242,7 @@ pub fn default_fleet_corridor_twin() -> serde_json::Value {
                 "soc_pct": 76.0,
                 "p_eq": 0.64,
                 "active_brick": "wildfire_sentinel",
-                "fw_version": "v1.4.2-teos",
+                "fw_version": "v1.4.2-te",
                 "crypto_profile": "global.blake3_ascon_mldsa65",
                 "h_proc": 0,
                 "pqc_pubkey_fp": fp,
@@ -1244,7 +1257,7 @@ pub fn default_fleet_corridor_twin() -> serde_json::Value {
                 "soc_pct": 94.8,
                 "p_eq": 0.59,
                 "active_brick": "gobox_atak_relay",
-                "fw_version": "v1.4.2-teos",
+                "fw_version": "v1.4.2-te",
                 "crypto_profile": "global.blake3_ascon_mldsa65",
                 "h_proc": 0,
                 "pqc_pubkey_fp": fp,
@@ -1279,7 +1292,7 @@ mod tests {
     #[test]
     fn ai_estimate_enforces_cfar_warning() {
         let req = AiEstimateRequest {
-            model_preset: "hybnet_cfar_rf".to_string(),
+            model_preset: "adaptive_cfar_rf".to_string(),
             params_m: None,
             ops_per_infer_g: None,
             cfar_gate: false,
@@ -1291,8 +1304,8 @@ mod tests {
         assert!(res.warnings.iter().any(|w| w.contains("W0409")));
         assert_eq!(res.tiers.len(), 5);
 
-        let bonsai = compute_ai_estimate(&AiEstimateRequest {
-            model_preset: "bonsai_1_7b".to_string(),
+        let reason = compute_ai_estimate(&AiEstimateRequest {
+            model_preset: "thermo_reason_1_7b".to_string(),
             params_m: None,
             ops_per_infer_g: None,
             cfar_gate: true,
@@ -1300,8 +1313,8 @@ mod tests {
             duty_hz: 1.0,
             downlink_medium: "subghz_48b".to_string(),
         });
-        assert_eq!(bonsai.crypto_wire_byte, 0x05);
-        assert!(bonsai.warnings.is_empty());
+        assert_eq!(reason.crypto_wire_byte, 0x05);
+        assert!(reason.warnings.is_empty());
     }
 
     #[test]

@@ -156,7 +156,7 @@ function redraw() {
 const SUBSTRATES = {
   stochastic: {
     localWasm: 'stochastic',
-    label: 'STOCHASTIC', blurb: 'Max-Cut annealed by chromatic block Gibbs on a thrml-class Ising sampler. Amber = best-so-far, cyan = instantaneous. Set PT replicas > 1 for parallel tempering — a β ladder with Metropolis replica exchange that escapes local minima annealing gets stuck in.',
+    label: 'STOCHASTIC', blurb: 'Max-Cut annealed by chromatic block Gibbs on a probabilistic Ising sampler. Amber = best-so-far, cyan = instantaneous. Set PT replicas > 1 for parallel tempering — a β ladder with Metropolis replica exchange that escapes local minima annealing gets stuck in.',
     viz: 'cut value vs sweep · live',
     fields: [
       ['nodes', 'Nodes', 400], ['degree', 'Degree', 4],

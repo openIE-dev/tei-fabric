@@ -1,12 +1,12 @@
 ---
 import Layout from '../layouts/Layout.astro';
 ---
-<Layout title="Cloud" description="Run teiOS in the cloud — own no hardware, install nothing. Pick a substrate, run the real algorithm through the real runtime on simulated targets, and see the honest energy ladder: what it would cost on the target chip versus the real energy the host machine burned.">
+<Layout title="Cloud" description="Run ThermoEdge Runtime in the cloud — own no hardware, install nothing. Pick a substrate, run the real algorithm on simulated targets, and inspect the honest energy ladder comparing target chip cost against measured host burn.">
 
 <section class="max-w-5xl mx-auto px-6 pt-20 pb-10">
-  <p class="section-label mb-5">teiOS &middot; hardware-free</p>
+  <p class="section-label mb-5">Cloud Runner &middot; hardware-free</p>
   <h1 class="font-display text-5xl md:text-6xl font-bold text-brand-white leading-[1.05] tracking-tight mb-6">
-    Run teiOS. <span class="text-brand-amber italic">Own no hardware.</span>
+    Run in the Cloud. <span class="text-brand-amber italic">Own no hardware.</span>
   </h1>
   <p class="text-brand-light text-lg md:text-xl max-w-3xl leading-relaxed">
     Pick a substrate, run a real workload through the real runtime, and read the energy honestly. We report three numbers and never blur them: what the work would cost on the <em>target</em> chip, what the <em>simulator</em> measured running it, and the real energy the <em>host machine</em> burned to do the simulating. The host is a stand-in for target hardware — its joules are real, but they are not the target&rsquo;s.
@@ -88,12 +88,12 @@ import Layout from '../layouts/Layout.astro';
 </section>
 
 <section id="corridor-runner" class="max-w-7xl mx-auto px-6 pb-24">
-  <p class="section-label mb-4">Multi-Node Virtual Corridor Runner · [rev-battery] + H_proc = 0</p>
+  <p class="section-label mb-4">Multi-Node Virtual Corridor Runner &middot; Bit-Exact Quorum Verification</p>
   <h2 class="font-display text-3xl md:text-4xl font-bold text-brand-white tracking-tight mb-4">
     Cut grid power &amp; fiber. Verify <span class="text-brand-amber italic">72h survival</span> before hardware.
   </h2>
   <p class="text-brand-light text-base max-w-3xl leading-relaxed mb-8">
-    Exercise multi-node Corridor presets (<code class="font-mono text-brand-amber">Marker</code>, <code class="font-mono text-brand-amber">Bulb</code>, <code class="font-mono text-brand-amber">Beacon</code>, <code class="font-mono text-brand-amber">Span</code>, <code class="font-mono text-brand-amber">Buoy</code>, <code class="font-mono text-brand-amber">Go-Box</code>, <code class="font-mono text-brand-amber">Corridor Tag</code>) under outage conditions, sovereign <code class="font-mono text-brand-cyan">CryptoProfile</code> sealing, <code class="font-mono text-brand-cyan">LCC K=4/N=8</code> + <code class="font-mono text-brand-cyan">F_{2^61-1}</code> Freivalds checks, and statutory <code class="font-mono text-brand-amber">E0406/E0407</code> gates.
+    Exercise multi-node Corridor presets (<code class="font-mono text-brand-amber">Marker</code>, <code class="font-mono text-brand-amber">Bulb</code>, <code class="font-mono text-brand-amber">Beacon</code>, <code class="font-mono text-brand-amber">Span</code>, <code class="font-mono text-brand-amber">Buoy</code>, <code class="font-mono text-brand-amber">Go-Box</code>, <code class="font-mono text-brand-amber">Corridor Tag</code>) under outage conditions, sovereign <code class="font-mono text-brand-cyan">CryptoProfile</code> sealing, <code class="font-mono text-brand-cyan">4-of-8 Coded Quorum</code> + algebraic integrity checks, and statutory <code class="font-mono text-brand-amber">E0406/E0407</code> gates.
   </p>
 
   <div class="grid lg:grid-cols-[380px_1fr] gap-6">
@@ -156,7 +156,7 @@ import Layout from '../layouts/Layout.astro';
               <th class="py-2 pr-3">State</th>
               <th class="py-2 pr-3">Min SoC</th>
               <th class="py-2 pr-3">Active Path</th>
-              <th class="py-2">H_proc Digest</th>
+              <th class="py-2">Verification Digest</th>
             </tr>
           </thead>
           <tbody id="corridor-nodes"></tbody>
@@ -443,7 +443,7 @@ async function runCorridorCloud() {
 
     const inv = d.invariance || {};
     const raid = d.raid || {};
-    raidEl.innerHTML = `H_proc = <span class="text-brand-amber">${inv.h_proc}</span> · CryptoProfile <span class="text-cyan-300">0x0${inv.crypto_wire_byte} ${inv.crypto_profile}</span> · ${raid.status_summary} · naive_abft_caught=${raid.naive_abft_caught} · freivalds_p61_caught=<span class="text-emerald-300">${raid.freivalds_p61_caught}</span>`;
+    raidEl.innerHTML = `Bit-Exact <span class="text-brand-amber">${inv.all_exact ? 'PASS' : 'TAMPER'}</span> · CryptoProfile <span class="text-cyan-300">0x0${inv.crypto_wire_byte} ${inv.crypto_profile}</span> · ${raid.status_summary} · linear_check=${raid.naive_abft_caught} · audit_caught=<span class="text-emerald-300">${raid.algebraic_audit_caught ?? raid.freivalds_p61_caught}</span>`;
 
     nodesEl.innerHTML = (d.nodes || []).map(n => `
       <tr class="border-b border-white/5 text-brand-light">

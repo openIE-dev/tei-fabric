@@ -43,7 +43,7 @@ const STARTER_CORRIDOR_KDL: &str = r#"corridor "ca_hwy1_bigsur" {
   }
 
   link "bluff_to_harbor" endpoints="mp-44-bluff,lum-07-harbor" {
-    policy "uniwireless_pareto"
+    policy "all_path_pareto"
     ridge-m 32.0
     sla-max-s 5.0
   }
@@ -1940,8 +1940,8 @@ pub async fn upsert_project(
     if name.is_empty() {
         return Err(err_json(StatusCode::BAD_REQUEST, "missing_name", "Project name is required."));
     }
-    let kind = if req.kind == "teios_rs" {
-        "teios_rs".to_string()
+    let kind = if req.kind == "teios_rs" || req.kind == "thermo_rs" {
+        "thermo_rs".to_string()
     } else {
         "corridor_kdl".to_string()
     };
@@ -2081,7 +2081,7 @@ fn portal_catalog_json() -> serde_json::Value {
             "placeholder_target": "owner/corridor-manifests",
             "default_scopes": ["corridor.kdl sync", "app.rs PRs", "firmware tags"],
             "default_auth_kind": "oauth_or_pat",
-            "description": "Bidirectional sync for corridor.kdl, teiOS app.rs firmware, and GitOps diff checks."
+            "description": "Bidirectional sync for corridor.kdl, ThermoEdge app.rs firmware, and GitOps diff checks."
         },
         {
             "provider": "gmail",
