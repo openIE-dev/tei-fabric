@@ -15,7 +15,7 @@ const VIEWPORTS = [
 ];
 
 const BANNED_MARKETING_RE =
-  /silicon\.openie|joule som|joule corridor|tesilicon|\$380|\$685|\$22m|40[–-]180\s*mW|1\.9M displaced|open interface engineering/i;
+  /silicon\.openie|joule som|joule corridor|tesilicon|intelligence corp|\$380|\$685|\$22m|40[–-]180\s*mW|1\.9M displaced|open interface engineering/i;
 const AMBIENT_RF_MYTH_RE =
   /harvesting the noise floor|unregulated frequencies|unused bands|rf energy harvesting|aem30940|350\s*f supercap/i;
 
