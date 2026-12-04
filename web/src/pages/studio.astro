@@ -19,9 +19,9 @@ import Layout from '../layouts/Layout.astro';
       <button data-ws="build"   class="ws-btn">BUILD</button>
       <button data-ws="flash"   class="ws-btn">FLASH</button>
       <button data-ws="console" class="ws-btn">CONSOLE</button>
-      <button data-ws="data"    class="ws-btn ws-soon">DATA</button>
+      <button data-ws="data"    class="ws-btn">DATA</button>
       <button data-ws="ai"      class="ws-btn">AI</button>
-      <button data-ws="fleet"   class="ws-btn ws-soon">FLEET</button>
+      <button data-ws="fleet"   class="ws-btn">FLEET</button>
       <button data-ws="hub"     class="ws-btn">HUB</button>
       <button data-ws="nir"     class="ws-btn">NIR</button>
     </nav>
@@ -225,7 +225,7 @@ next backend milestone — honest status, not a dead button).</div>
 
       <div id="ws-data" class="ws hidden">
         <div class="glass-card p-6 space-y-5">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between flex-wrap gap-3">
             <p class="section-label">data — capture &amp; analyse the full ledger stream (beyond joules)</p>
             <div class="flex items-center gap-3">
               <button id="btn-data-rec" class="font-mono text-[11px] tracking-wider px-3 py-1.5 rounded-lg border border-brand-amber/40 text-brand-amber hover:bg-brand-amber/10">● RECORD</button>
@@ -234,7 +234,26 @@ next backend milestone — honest status, not a dead button).</div>
             </div>
           </div>
           <p class="text-brand-gray text-[12px] leading-relaxed">CONSOLE shows joules; DATA records every ledger field a board emits — cycles, DMA transfers, ADC samples, accel invocations, sleep/active µs — into a session you can analyse and export. Connect a board (or hit SIMULATE) in CONSOLE, then RECORD here.</p>
-          <div id="data-stats" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+
+          <!-- Solar-Surplus Active-Learning Gate (p_eq <= 1.05) + Capture Filter -->
+          <div class="bg-black/30 border border-white/10 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3">
+            <label class="flex items-center gap-2 cursor-pointer select-none font-mono text-[11px] text-brand-light">
+              <input id="data-solar-gate" type="checkbox" checked class="accent-brand-amber" />
+              <span>Solar-Surplus Active-Learning Gate <span class="text-brand-amber">(p_eq ≤ 1.05)</span></span>
+            </label>
+            <div class="flex items-center gap-3 flex-wrap font-mono text-[11px]">
+              <label class="text-brand-gray flex items-center gap-1.5">
+                node p_eq
+                <input id="data-peq-input" type="number" step="0.05" min="0.50" max="5.00" value="0.94"
+                  class="w-20 bg-black/50 rounded px-2 py-1 text-brand-white border border-white/10" />
+              </label>
+              <span id="data-peq-badge" class="px-2 py-0.5 rounded bg-brand-green/15 text-brand-green text-[10px]">CROP OPEN</span>
+              <input id="data-filter" type="text" placeholder="filter substrate / source…"
+                class="w-48 bg-black/50 rounded px-2.5 py-1 text-brand-white border border-white/10 text-[11px]" />
+            </div>
+          </div>
+
+          <div id="data-stats" class="grid grid-cols-2 md:grid-cols-5 gap-3"></div>
           <div>
             <p class="font-mono text-[10px] text-brand-gray uppercase tracking-wider mb-2">per-substrate rollup</p>
             <div id="data-rollup" class="font-mono text-[12px] text-brand-light overflow-x-auto">—</div>
@@ -247,13 +266,97 @@ next backend milestone — honest status, not a dead button).</div>
       </div>
       <div id="ws-fleet" class="ws hidden">
         <div class="glass-card p-6 space-y-5">
-          <div class="flex items-center justify-between">
-            <p class="section-label">fleet — the deployment roster</p>
-            <button id="btn-fleet-refresh" class="font-mono text-[10px] text-brand-gray hover:text-brand-light underline decoration-dotted">refresh</button>
+          <div class="flex items-center justify-between flex-wrap gap-3">
+            <p class="section-label">fleet — sovereign twin &amp; lyapunov-gated ota</p>
+            <div class="flex items-center gap-2 flex-wrap">
+              <input id="fleetd-url" type="text" value="http://127.0.0.1:9655"
+                class="w-48 bg-black/40 rounded-lg px-2.5 py-1 font-mono text-[11px] text-brand-white border border-white/10" />
+              <select id="fleet-preset" class="bg-black/40 rounded-lg px-2.5 py-1 font-mono text-[11px] text-brand-white border border-white/10">
+                <option value="highway">highway</option>
+                <option value="bulb">bulb</option>
+                <option value="island">island</option>
+                <option value="gobox">gobox</option>
+              </select>
+              <button id="btn-fleetd-connect" class="font-mono text-[10px] tracking-wider px-3 py-1.5 rounded-lg border border-brand-amber/40 text-brand-amber hover:bg-brand-amber/10">CONNECT FLEETD</button>
+              <button id="btn-fleet-refresh" class="font-mono text-[10px] text-brand-gray hover:text-brand-light underline decoration-dotted">refresh</button>
+            </div>
           </div>
-          <p class="text-brand-gray text-[12px] leading-relaxed">Every device that has published a ledger home, plus the board connected to this browser. <span class="text-brand-light">OTA push + remote provisioning arrive with the teiOS update agent</span> — today FLEET is the roster + a flash/update handoff.</p>
+
+          <div id="fleetd-status" class="bg-black/30 rounded-lg p-3 font-mono text-[11px] text-brand-gray flex flex-wrap items-center justify-between gap-2">
+            <span>connect <span class="text-brand-light">thermo-fleetd</span> (127.0.0.1:9655) for Merkle twin, claim, fault injection, and battery-gated OTA.</span>
+            <span id="fleet-merkle-pill" class="text-brand-amber"></span>
+          </div>
+
+          <!-- Lyapunov Battery-Gated Delta A/B OTA Staging Form -->
+          <div class="bg-black/30 border border-white/10 rounded-lg p-4 space-y-3">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <p class="font-mono text-[10px] text-brand-amber uppercase tracking-wider">lyapunov battery-gated delta a/b ota staging (holds soc &lt; 25% or p_eq &gt; 2.2)</p>
+              <div class="flex items-center gap-2 font-mono text-[10px]">
+                <button data-sink="cot" class="fleet-export-btn px-2 py-1 rounded border border-white/15 text-brand-light hover:border-brand-amber/50">CoT XML</button>
+                <button data-sink="geojson" class="fleet-export-btn px-2 py-1 rounded border border-white/15 text-brand-light hover:border-brand-amber/50">GeoJSON</button>
+                <button data-sink="mqtt" class="fleet-export-btn px-2 py-1 rounded border border-white/15 text-brand-light hover:border-brand-amber/50">Sparkplug B</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 font-mono text-[11px]">
+              <label class="text-brand-gray">target version
+                <input id="ota-version" type="text" value="v1.4.2-teos" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10" />
+              </label>
+              <label class="text-brand-gray">brick cartridge
+                <select id="ota-brick" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10">
+                  <option value="ice_fog_v2x">ice_fog_v2x</option>
+                  <option value="flood_scour_radar">flood_scour_radar</option>
+                  <option value="gobox_atak_relay">gobox_atak_relay</option>
+                  <option value="buoy_subsea_crossing">buoy_subsea_crossing</option>
+                  <option value="wildfire_sentinel">wildfire_sentinel</option>
+                </select>
+              </label>
+              <label class="text-brand-gray">canary %
+                <input id="ota-canary" type="number" min="1" max="100" value="50" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10" />
+              </label>
+              <div class="flex items-end">
+                <button id="btn-ota-stage" class="primary w-full">STAGE DELTA OTA →</button>
+              </div>
+            </div>
+            <div id="ota-result" class="font-mono text-[11px] text-brand-gray"></div>
+          </div>
+
+          <!-- PQC Claim & Fault Injection Bar -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 font-mono text-[11px]">
+            <div class="bg-black/30 border border-white/10 rounded-lg p-3 flex flex-wrap items-center gap-2">
+              <span class="text-brand-gray uppercase text-[10px] mr-1">pqc claim</span>
+              <input id="claim-node-id" type="text" value="mp-field-09" class="w-28 bg-black/50 rounded px-2 py-1 text-brand-white border border-white/10" />
+              <select id="claim-appliance" class="bg-black/50 rounded px-2 py-1 text-brand-white border border-white/10">
+                <option value="marker">marker</option>
+                <option value="bulb">bulb</option>
+                <option value="span">span</option>
+                <option value="beacon">beacon</option>
+                <option value="buoy">buoy</option>
+              </select>
+              <input id="claim-token" type="text" value="pqc-birth-09" class="w-28 bg-black/50 rounded px-2 py-1 text-brand-white border border-white/10" />
+              <button id="btn-fleet-claim" class="px-2.5 py-1 rounded border border-brand-cyan/40 text-brand-cyan hover:bg-brand-cyan/10">CLAIM</button>
+            </div>
+            <div class="bg-black/30 border border-white/10 rounded-lg p-3 flex flex-wrap items-center gap-2">
+              <span class="text-brand-gray uppercase text-[10px] mr-1">fault inject</span>
+              <select id="fault-node-id" class="bg-black/50 rounded px-2 py-1 text-brand-white border border-white/10"></select>
+              <select id="fault-kind" class="bg-black/50 rounded px-2 py-1 text-brand-white border border-white/10">
+                <option value="low_battery">low_battery</option>
+                <option value="rf_jam">rf_jam</option>
+                <option value="joule_spike">joule_spike</option>
+              </select>
+              <button id="btn-fleet-fault" class="px-2.5 py-1 rounded border border-red-400/40 text-red-300 hover:bg-red-400/10">INJECT FAULT</button>
+            </div>
+          </div>
+
           <div id="fleet-local"></div>
-          <div id="fleet-roster" class="grid grid-cols-1 md:grid-cols-2 gap-2">loading…</div>
+          <div>
+            <p class="font-mono text-[10px] text-brand-gray uppercase tracking-wider mb-2">deduplicated joule-anomaly issue cards</p>
+            <div id="fleet-issues" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+          </div>
+          <div>
+            <p class="font-mono text-[10px] text-brand-gray uppercase tracking-wider mb-2">corridor nodes</p>
+            <div id="fleet-roster" class="grid grid-cols-1 md:grid-cols-2 gap-2">loading…</div>
+          </div>
+          <pre id="fleet-export-preview" class="hidden font-mono text-[11px] text-brand-light bg-black/40 border border-white/10 rounded-lg p-3 max-h-56 overflow-auto"></pre>
         </div>
       </div>
 
@@ -1005,15 +1108,37 @@ $('btn-nir-map')?.addEventListener('click', async () => {
   } catch (e) { out.innerHTML = `<span class="text-red-400">fabric unreachable: ${e?.message || e}</span>`; }
 });
 
-// ── DATA: record the full ledger stream, roll it up, export ──────────
-const dataRec = { on: false, rows: [], started: 0 };
+// ── DATA: record the full ledger stream, solar-surplus gate, roll it up, export
+const dataRec = { on: false, rows: [], started: 0, gatedSkipped: 0 };
+function dataSyncPeqBadge() {
+  const gateOn = !!$('data-solar-gate')?.checked;
+  const peq = parseFloat($('data-peq-input')?.value || '0.94') || 0.94;
+  const badge = $('data-peq-badge');
+  if (!badge) return;
+  const open = !gateOn || peq <= 1.05;
+  badge.textContent = !gateOn ? 'GATE OFF' : (open ? `CROP OPEN (p_eq ${peq.toFixed(2)})` : `CROP GATED (p_eq ${peq.toFixed(2)} > 1.05)`);
+  badge.className = 'px-2 py-0.5 rounded text-[10px] ' + (open ? 'bg-brand-green/15 text-brand-green' : 'bg-brand-amber/15 text-brand-amber');
+}
+$('data-solar-gate')?.addEventListener('change', () => { dataSyncPeqBadge(); dataRender(); });
+$('data-peq-input')?.addEventListener('input', () => { dataSyncPeqBadge(); dataRender(); });
+$('data-filter')?.addEventListener('input', () => dataRender());
+dataSyncPeqBadge();
+
 function dataCapture(m) {
   const L = m.ledger || {};
+  const gateOn = !!$('data-solar-gate')?.checked;
+  const peqInput = parseFloat($('data-peq-input')?.value || '0.94') || 0.94;
+  const peq = Number(m.p_eq ?? L.p_eq ?? peqInput);
+  if (gateOn && peq > 1.05) {
+    dataRec.gatedSkipped++;
+    if (!document.getElementById('ws-data').classList.contains('hidden')) dataRender();
+    return;
+  }
   dataRec.rows.push({
     ts: Date.now(), substrate: m.substrate || '?', primitive_id: m.primitive_id ?? '',
     cycles: L.cycles ?? '', dma_transfers: L.dma_transfers ?? '', adc_samples: L.adc_samples ?? '',
     accel_invocations: L.accel_invocations ?? '', sleep_us: L.sleep_us ?? '', active_us: L.active_us ?? '',
-    joules: L.joules ?? '', joules_source: L.joules_source ?? '',
+    joules: L.joules ?? '', joules_source: L.joules_source ?? '', p_eq: peq.toFixed(2),
   });
   if (dataRec.rows.length > 5000) dataRec.rows.shift();
   if (!document.getElementById('ws-data').classList.contains('hidden')) dataRender();
@@ -1021,14 +1146,23 @@ function dataCapture(m) {
 function dataRender() {
   const stats = $('data-stats'), roll = $('data-rollup'), rowsEl = $('data-rows');
   if (!stats) return;
-  const n = dataRec.rows.length;
-  const subs = new Set(dataRec.rows.map(r => r.substrate));
-  const totJ = dataRec.rows.reduce((a, r) => a + (Number(r.joules) || 0), 0);
+  dataSyncPeqBadge();
+  const q = ($('data-filter')?.value || '').trim().toLowerCase();
+  const filtered = q
+    ? dataRec.rows.filter(r => (`${r.substrate} ${r.joules_source} ${r.p_eq}`).toLowerCase().includes(q))
+    : dataRec.rows;
+  const n = filtered.length;
+  const subs = new Set(filtered.map(r => r.substrate));
+  const totJ = filtered.reduce((a, r) => a + (Number(r.joules) || 0), 0);
   const stat = (v, l) => `<div class="bg-black/30 rounded-lg p-3"><div class="text-brand-white text-lg font-semibold">${v}</div><div class="text-brand-gray text-[10px] uppercase tracking-wider">${l}</div></div>`;
-  stats.innerHTML = stat(n, 'rows') + stat(subs.size, 'substrates') + stat(totJ ? totJ.toExponential(2)+' J' : '—', 'total joules') + stat(dataRec.on ? '● recording' : (n ? 'stopped' : 'idle'), 'state');
+  stats.innerHTML = stat(n, q ? 'filtered rows' : 'rows')
+    + stat(subs.size, 'substrates')
+    + stat(totJ ? totJ.toExponential(2)+' J' : '—', 'total joules')
+    + stat(dataRec.gatedSkipped, 'solar-gated skips')
+    + stat(dataRec.on ? '● recording' : (n ? 'stopped' : 'idle'), 'state');
   // per-substrate rollup
   const agg = {};
-  for (const r of dataRec.rows) {
+  for (const r of filtered) {
     const a = agg[r.substrate] ||= { n: 0, cyc: 0, act: 0, j: 0 };
     a.n++; a.cyc += Number(r.cycles)||0; a.act += Number(r.active_us)||0; a.j += Number(r.joules)||0;
   }
@@ -1037,9 +1171,9 @@ function dataRender() {
     keys.map(k => `<tr class="border-t border-white/5"><td class="pr-4 py-1 text-brand-amber">${k}</td><td class="pr-4 py-1">${agg[k].n}</td><td class="pr-4 py-1">${agg[k].cyc.toLocaleString()}</td><td class="pr-4 py-1">${agg[k].act.toLocaleString()}</td><td class="py-1">${agg[k].j ? agg[k].j.toExponential(2) : '—'}</td></tr>`).join('') + '</tbody></table>'
     : '<span class="text-brand-gray">no rows captured — connect a board or SIMULATE in CONSOLE, then RECORD.</span>';
   // recent rows (last 60)
-  const recent = dataRec.rows.slice(-60).reverse();
-  rowsEl.innerHTML = recent.length ? '<table class="w-full"><thead><tr class="text-brand-gray text-left"><th class="pr-3 pb-1">t</th><th class="pr-3 pb-1">substrate</th><th class="pr-3 pb-1">prim</th><th class="pr-3 pb-1">cycles</th><th class="pr-3 pb-1">dma</th><th class="pr-3 pb-1">adc</th><th class="pr-3 pb-1">accel</th><th class="pr-3 pb-1">sleep µs</th><th class="pr-3 pb-1">active µs</th><th class="pr-3 pb-1">J</th><th class="pb-1">src</th></tr></thead><tbody>' +
-    recent.map(r => `<tr class="border-t border-white/5"><td class="pr-3 py-0.5 text-brand-gray">${new Date(r.ts).toLocaleTimeString()}</td><td class="pr-3 py-0.5 text-brand-amber">${r.substrate}</td><td class="pr-3 py-0.5">${r.primitive_id}</td><td class="pr-3 py-0.5">${r.cycles}</td><td class="pr-3 py-0.5">${r.dma_transfers}</td><td class="pr-3 py-0.5">${r.adc_samples}</td><td class="pr-3 py-0.5">${r.accel_invocations}</td><td class="pr-3 py-0.5">${r.sleep_us}</td><td class="pr-3 py-0.5">${r.active_us}</td><td class="pr-3 py-0.5">${r.joules !== '' ? Number(r.joules).toExponential(2) : '—'}</td><td class="py-0.5 text-brand-gray">${r.joules_source}</td></tr>`).join('') + '</tbody></table>' : '<span class="text-brand-gray">—</span>';
+  const recent = filtered.slice(-60).reverse();
+  rowsEl.innerHTML = recent.length ? '<table class="w-full"><thead><tr class="text-brand-gray text-left"><th class="pr-3 pb-1">t</th><th class="pr-3 pb-1">substrate</th><th class="pr-3 pb-1">prim</th><th class="pr-3 pb-1">cycles</th><th class="pr-3 pb-1">dma</th><th class="pr-3 pb-1">adc</th><th class="pr-3 pb-1">accel</th><th class="pr-3 pb-1">sleep µs</th><th class="pr-3 pb-1">active µs</th><th class="pr-3 pb-1">p_eq</th><th class="pr-3 pb-1">J</th><th class="pb-1">src</th></tr></thead><tbody>' +
+    recent.map(r => `<tr class="border-t border-white/5"><td class="pr-3 py-0.5 text-brand-gray">${new Date(r.ts).toLocaleTimeString()}</td><td class="pr-3 py-0.5 text-brand-amber">${r.substrate}</td><td class="pr-3 py-0.5">${r.primitive_id}</td><td class="pr-3 py-0.5">${r.cycles}</td><td class="pr-3 py-0.5">${r.dma_transfers}</td><td class="pr-3 py-0.5">${r.adc_samples}</td><td class="pr-3 py-0.5">${r.accel_invocations}</td><td class="pr-3 py-0.5">${r.sleep_us}</td><td class="pr-3 py-0.5">${r.active_us}</td><td class="pr-3 py-0.5 text-brand-cyan">${r.p_eq}</td><td class="pr-3 py-0.5">${r.joules !== '' ? Number(r.joules).toExponential(2) : '—'}</td><td class="py-0.5 text-brand-gray">${r.joules_source}</td></tr>`).join('') + '</tbody></table>' : '<span class="text-brand-gray">—</span>';
 }
 $('btn-data-rec')?.addEventListener('click', () => {
   dataRec.on = !dataRec.on;
@@ -1048,19 +1182,69 @@ $('btn-data-rec')?.addEventListener('click', () => {
   $('btn-data-rec').classList.toggle('bg-brand-amber/10', dataRec.on);
   dataRender();
 });
-$('btn-data-clear')?.addEventListener('click', () => { dataRec.rows = []; dataRec.started = dataRec.on ? Date.now() : 0; dataRender(); });
+$('btn-data-clear')?.addEventListener('click', () => { dataRec.rows = []; dataRec.gatedSkipped = 0; dataRec.started = dataRec.on ? Date.now() : 0; dataRender(); });
 $('btn-data-export')?.addEventListener('click', () => {
   if (!dataRec.rows.length) return;
-  const cols = ['ts','substrate','primitive_id','cycles','dma_transfers','adc_samples','accel_invocations','sleep_us','active_us','joules','joules_source'];
+  const cols = ['ts','substrate','primitive_id','cycles','dma_transfers','adc_samples','accel_invocations','sleep_us','active_us','p_eq','joules','joules_source'];
   const csv = [cols.join(',')].concat(dataRec.rows.map(r => cols.map(c => r[c]).join(','))).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   a.download = 'teios-ledger-capture.csv'; a.click();
 });
 
-// ── FLEET: deployment roster (reported devices + local connect) ──────
+// ── FLEET: thermo-fleetd twin, Lyapunov-gated OTA & issue cards ──────
+let fleetTwinState = null;
+function fleetdBase() {
+  return ($('fleetd-url')?.value || 'http://127.0.0.1:9655').replace(/\/+$/, '');
+}
+function fleetRenderTwin(st) {
+  fleetTwinState = st;
+  const rosterEl = $('fleet-roster'), issuesEl = $('fleet-issues'), faultSel = $('fault-node-id');
+  const merkleEl = $('fleet-merkle-pill'), otaEl = $('ota-result');
+  if (merkleEl && st?.merkle_root) {
+    merkleEl.textContent = `merkle ${st.merkle_root.slice(0, 14)}… · crop-ready ${st.active_learning_ready_count}/${(st.nodes || []).length}`;
+  }
+  if (faultSel && st?.nodes) {
+    const prev = faultSel.value;
+    faultSel.innerHTML = st.nodes.map(n => `<option value="${n.node_id}">${n.node_id}</option>`).join('');
+    if (prev && st.nodes.some(n => n.node_id === prev)) faultSel.value = prev;
+  }
+  if (otaEl && st?.ota_summary && st.ota_summary.canary_pct > 0) {
+    const o = st.ota_summary;
+    otaEl.innerHTML = `<span class="text-brand-light">${o.target_version}</span> · brick <span class="text-brand-cyan">${o.brick_id}</span> · delta <span class="text-brand-amber">${o.delta_bytes} B</span> · applied <span class="text-brand-green">${o.applied_count}</span> · deferred_low_energy <span class="text-red-300">${o.deferred_low_energy_count}</span>`;
+  }
+  if (issuesEl) {
+    const iss = st?.issues || [];
+    issuesEl.innerHTML = iss.length ? iss.map(i => `
+      <div class="bg-black/30 border border-white/10 rounded-lg p-3 space-y-1 font-mono">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-brand-amber text-[11px] font-semibold">${i.code} · ${i.title}</span>
+          <span class="px-1.5 py-0.5 rounded text-[10px] ${i.status === 'Open' ? 'bg-red-400/15 text-red-300' : 'bg-brand-green/15 text-brand-green'}">${i.status} ×${i.occurrences}</span>
+        </div>
+        <p class="text-[11px] text-brand-gray leading-snug">${i.explanation}</p>
+        <div class="text-[10px] text-brand-light">nodes: ${i.affected_nodes.join(', ')} · ΔJ ${i.joule_delta_pct >= 0 ? '+' : ''}${Number(i.joule_delta_pct).toFixed(1)}%</div>
+      </div>`).join('') : '<span class="text-brand-gray font-mono text-[11px]">no active fleet anomalies.</span>';
+  }
+  if (rosterEl && st?.nodes) {
+    rosterEl.innerHTML = st.nodes.map(n => {
+      const badgeCls = n.ota_status === 'CanaryApplied'
+        ? 'bg-brand-green/15 text-brand-green'
+        : (n.ota_status === 'DeferredLowEnergy' ? 'bg-red-400/15 text-red-300' : 'bg-white/10 text-brand-gray');
+      return `<div class="bg-black/30 border border-white/10 rounded-lg p-3 flex flex-col gap-1 font-mono">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-brand-white text-[12px] font-semibold truncate">${n.node_id}</span>
+          <span class="px-1.5 py-0.5 rounded text-[10px] ${badgeCls}">${n.ota_status}</span>
+        </div>
+        <div class="text-brand-gray text-[10px] truncate">${n.appliance_name} · ${n.core_name} · ${n.active_medium}</div>
+        <div class="text-brand-light text-[10px]">SoC ${Number(n.soc_pct).toFixed(1)}% · p_eq ${Number(n.p_eq).toFixed(2)} · ${n.active_brick} · ${n.fw_version}</div>
+        <div class="text-brand-gray text-[10px] truncate">${n.pqc_pubkey_fp} · CRC ${n.wire_crc32}</div>
+      </div>`;
+    }).join('');
+  }
+}
+
 async function fleetLoad() {
-  const rosterEl = $('fleet-roster'), localEl = $('fleet-local');
+  const rosterEl = $('fleet-roster'), localEl = $('fleet-local'), stEl = $('fleetd-status');
   // local connected board (from CONSOLE's WebSerial state)
   if (localEl) {
     const connected = !!port || /simulated|connected/.test($('conn-state')?.textContent || '');
@@ -1068,9 +1252,22 @@ async function fleetLoad() {
       ? `<div class="bg-brand-green/10 border border-brand-green/30 rounded-lg p-3 font-mono text-[12px]"><span class="text-brand-green">● this browser</span> — ${boardId || 'board'} · ${$('conn-state').textContent}</div>`
       : `<div class="bg-black/30 rounded-lg p-3 font-mono text-[11px] text-brand-gray">no board connected to this browser — CONNECT in CONSOLE to drive one directly.</div>`;
   }
+  const base = fleetdBase();
+  const preset = $('fleet-preset')?.value || 'highway';
+  try {
+    const twin = await fetch(`${base}/api/fleet/roster?preset=${encodeURIComponent(preset)}`).then(x => {
+      if (!x.ok) throw new Error(`HTTP ${x.status}`);
+      return x.json();
+    });
+    if (stEl) stEl.firstElementChild.innerHTML = `<span class="text-brand-green">● thermo-fleetd connected</span> (${base}) · preset <span class="text-brand-light">${twin.preset}</span>`;
+    fleetRenderTwin(twin);
+    return;
+  } catch {}
+
+  if (stEl) stEl.firstElementChild.innerHTML = `<span class="text-brand-amber">○ thermo-fleetd offline</span> (${base}) — falling back to fabric roster`;
   let d;
   try { d = await fetch(`${API_BASE}/api/fleet`).then(x => x.json()); }
-  catch { if (rosterEl) rosterEl.innerHTML = '<span class="text-brand-gray">fleet service unreachable.</span>'; return; }
+  catch { if (rosterEl) rosterEl.innerHTML = '<span class="text-brand-gray">fleet service unreachable — start thermo-fleetd on 127.0.0.1:9655.</span>'; return; }
   if (!rosterEl) return;
   if (!d.roster.length) { rosterEl.innerHTML = '<span class="text-brand-gray">no devices have reported yet — a board that POSTs a calibration report appears here.</span>'; return; }
   rosterEl.innerHTML = d.roster.map(r => {
@@ -1083,6 +1280,84 @@ async function fleetLoad() {
   }).join('');
 }
 $('btn-fleet-refresh')?.addEventListener('click', fleetLoad);
+$('btn-fleetd-connect')?.addEventListener('click', fleetLoad);
+$('fleet-preset')?.addEventListener('change', fleetLoad);
+
+$('btn-ota-stage')?.addEventListener('click', async () => {
+  const out = $('ota-result');
+  try {
+    const resp = await fetch(`${fleetdBase()}/api/fleet/ota/stage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        target_version: $('ota-version')?.value || 'v1.4.2-teos',
+        brick_id: $('ota-brick')?.value || 'ice_fog_v2x',
+        canary_pct: parseInt($('ota-canary')?.value || '50', 10) || 50,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.ok === false) throw new Error(data.error || `HTTP ${resp.status}`);
+    fleetRenderTwin(data);
+  } catch (e) {
+    if (out) out.innerHTML = `<span class="text-red-300">OTA stage failed: ${e?.message || e}</span>`;
+  }
+});
+
+$('btn-fleet-claim')?.addEventListener('click', async () => {
+  const out = $('ota-result');
+  try {
+    const resp = await fetch(`${fleetdBase()}/api/fleet/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        node_id: $('claim-node-id')?.value || 'mp-field-09',
+        appliance: $('claim-appliance')?.value || 'marker',
+        core: '',
+        birth_token: $('claim-token')?.value || 'pqc-birth-09',
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.ok === false) throw new Error(data.error || `HTTP ${resp.status}`);
+    fleetRenderTwin(data);
+  } catch (e) {
+    if (out) out.innerHTML = `<span class="text-red-300">Claim failed: ${e?.message || e}</span>`;
+  }
+});
+
+$('btn-fleet-fault')?.addEventListener('click', async () => {
+  const out = $('ota-result');
+  try {
+    const resp = await fetch(`${fleetdBase()}/api/fleet/fault`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        node_id: $('fault-node-id')?.value || '',
+        fault_kind: $('fault-kind')?.value || 'low_battery',
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.ok === false) throw new Error(data.error || `HTTP ${resp.status}`);
+    fleetRenderTwin(data);
+  } catch (e) {
+    if (out) out.innerHTML = `<span class="text-red-300">Fault inject failed: ${e?.message || e}</span>`;
+  }
+});
+
+document.querySelectorAll('.fleet-export-btn').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const prev = $('fleet-export-preview');
+    if (!prev) return;
+    prev.classList.remove('hidden');
+    prev.textContent = 'exporting…';
+    try {
+      const sink = btn.getAttribute('data-sink') || 'geojson';
+      const txt = await fetch(`${fleetdBase()}/api/fleet/export?sink=${encodeURIComponent(sink)}`).then(r => r.text());
+      prev.textContent = txt.slice(0, 4000);
+    } catch (e) {
+      prev.textContent = `export failed: ${e?.message || e}`;
+    }
+  });
+});
 
 // ── BOARD: visual board view (chipdb-driven pinout + digital twin) ────
 let boardLoaded = null;
