@@ -23,6 +23,7 @@ import Layout from '../layouts/Layout.astro';
       <button data-ws="ai"         class="ws-btn">AI</button>
       <button data-ws="invariance" class="ws-btn">INVARIANCE</button>
       <button data-ws="fleet"      class="ws-btn">FLEET</button>
+      <button data-ws="portals"    class="ws-btn">PORTALS</button>
       <button data-ws="hub"        class="ws-btn">HUB</button>
       <button data-ws="nir"        class="ws-btn">NIR</button>
     </nav>
@@ -90,6 +91,7 @@ import Layout from '../layouts/Layout.astro';
               <p class="section-label">app.rs — your program on teiOS</p>
               <div class="flex gap-2 items-center">
                 <span id="code-state" class="font-mono text-[10px] text-brand-gray uppercase"></span>
+                <button id="btn-code-save-acct" type="button" class="font-mono text-[10px] px-2.5 py-1 rounded border border-brand-cyan/40 text-brand-cyan hover:bg-brand-cyan/10 transition-colors cursor-pointer">Save app.rs to Account</button>
                 <button id="btn-code-reset" class="font-mono text-[10px] text-brand-gray hover:text-brand-light underline decoration-dotted">reset to template</button>
               </div>
             </div>
@@ -521,6 +523,51 @@ next backend milestone — honest status, not a dead button).</div>
             </table>
           </div>
           <div id="st-raid-summary" class="font-mono text-xs p-3 rounded border border-brand-cyan/30 bg-black/25 text-brand-light"></div>
+        </div>
+      </div>
+
+      <div id="ws-portals" class="ws hidden">
+        <div class="glass-card p-6 space-y-5 border border-brand-amber/25">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p class="section-label mb-1">External Portal Integrations</p>
+              <p class="text-brand-gray text-xs">
+                Connect <span class="text-brand-white">GitHub</span>, <span class="text-brand-white">Gmail</span>, <span class="text-brand-white">Dropbox</span>, <span class="text-brand-white">Google Drive</span>, <span class="text-brand-white">Slack</span>, <span class="text-brand-white">S3 / R2</span>, or any custom webhook / MCP portal to sync manifests, firmware, alerts, and telemetry receipts.
+              </p>
+            </div>
+            <button id="btn-ws-portals-refresh" type="button" class="font-mono text-[10px] px-3 py-1.5 rounded border border-brand-cyan/40 text-brand-cyan hover:bg-brand-cyan/10 cursor-pointer">REFRESH PORTALS</button>
+          </div>
+
+          <div id="ws-portal-quick-grid" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+
+          <form id="ws-portal-connect-form" class="grid md:grid-cols-4 gap-3 p-4 rounded-xl border border-brand-border bg-black/30 items-end">
+            <div>
+              <label class="block font-mono text-[10px] uppercase text-brand-gray mb-1">Provider</label>
+              <select id="ws-portal-prov" class="w-full rounded border border-brand-border bg-brand-navy px-2.5 py-2 text-xs text-brand-white">
+                <option value="github">GitHub</option>
+                <option value="gmail">Gmail</option>
+                <option value="dropbox">Dropbox</option>
+                <option value="gdrive">Google Drive</option>
+                <option value="slack">Slack</option>
+                <option value="s3_r2">S3 / R2</option>
+                <option value="custom">Custom Portal</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-mono text-[10px] uppercase text-brand-gray mb-1">Repo / Email / Folder / URL</label>
+              <input id="ws-portal-target" type="text" required placeholder="owner/corridors or ops@domain.com" class="w-full rounded border border-brand-border bg-brand-navy px-2.5 py-2 text-xs text-brand-white font-mono" />
+            </div>
+            <div>
+              <label class="block font-mono text-[10px] uppercase text-brand-gray mb-1">Token / Secret (optional)</label>
+              <input id="ws-portal-secret" type="text" autocomplete="off" placeholder="ghp_... / bearer or blank" class="w-full rounded border border-brand-border bg-brand-navy px-2.5 py-2 text-xs text-brand-white font-mono" />
+            </div>
+            <button type="submit" class="min-h-[36px] rounded-lg bg-brand-amber text-brand-dark font-mono text-xs font-semibold hover:bg-brand-gold cursor-pointer">
+              + Connect Portal
+            </button>
+          </form>
+
+          <div id="ws-portal-status" class="font-mono text-xs text-brand-cyan min-h-[1rem]"></div>
+          <div id="ws-portals-active" class="grid md:grid-cols-2 gap-3 font-mono text-xs"></div>
         </div>
       </div>
     </div>
@@ -1042,7 +1089,7 @@ window.addEventListener('keydown', e => {
 });
 
 // ── workspaces: the rail IS the IDE ──────────────────────────────────
-const WS = ['code','board','build','flash','console','data','ai','invariance','fleet','hub','nir'];
+const WS = ['code','board','build','flash','console','data','ai','invariance','fleet','portals','hub','nir'];
 function wsShow(name) {
   if (!WS.includes(name)) name = 'console';
   for (const w of WS) {
@@ -1053,6 +1100,7 @@ function wsShow(name) {
   if (name === 'console') { resize(); }
   if (name === 'hub') hubLoad();
   if (name === 'fleet') fleetLoad();
+  if (name === 'portals') portalsLoad();
   if (name === 'data') dataRender();
   if (name === 'ai') aiEstimate();
   if (name === 'invariance') stQualify();
@@ -1407,6 +1455,96 @@ async function fleetLoad(tryDaemon = fleetDaemonLinked) {
   }).join('');
   rosterEl.innerHTML = twinCards + devCards || '<span class="text-brand-gray">no devices have reported yet — a board that POSTs a calibration report appears here.</span>';
 }
+
+// ── PORTALS: external portal connections inside authenticated Console ──
+async function portalsLoad() {
+  const qGrid = $('ws-portal-quick-grid');
+  const activeEl = $('ws-portals-active');
+  const statusEl = $('ws-portal-status');
+  const auth = window.__teiAuth;
+  if (!auth || !activeEl) return;
+  try {
+    const d = await auth.listPortals();
+    const catalog = d.catalog || [];
+    const portals = d.portals || [];
+    if (qGrid) {
+      qGrid.innerHTML = catalog.map(c => `
+        <button type="button" data-ws-p-preset="${c.provider}" data-ws-p-ph="${c.placeholder_target}"
+          class="text-left p-3.5 rounded-xl border border-brand-border bg-black/25 hover:border-brand-amber/50 transition-colors cursor-pointer">
+          <div class="font-mono text-[10px] text-brand-amber uppercase mb-1">${c.category}</div>
+          <div class="font-display text-base font-bold text-brand-white mb-1">${c.name}</div>
+          <div class="font-body text-[11px] text-brand-slate leading-snug">${c.description}</div>
+        </button>`).join('');
+      qGrid.querySelectorAll('[data-ws-p-preset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const prov = btn.getAttribute('data-ws-p-preset') || 'github';
+          const ph = btn.getAttribute('data-ws-p-ph') || '';
+          if ($('ws-portal-prov')) $('ws-portal-prov').value = prov;
+          if ($('ws-portal-target')) {
+            $('ws-portal-target').placeholder = ph;
+            $('ws-portal-target').focus();
+          }
+        });
+      });
+    }
+    if (!portals.length) {
+      activeEl.innerHTML = '<div class="text-brand-gray md:col-span-2 p-3 rounded border border-brand-border bg-black/20">No external portals connected yet. Pick GitHub, Gmail, Dropbox, Google Drive, Slack, S3/R2, or Custom above.</div>';
+      return;
+    }
+    activeEl.innerHTML = portals.map(p => `
+      <div class="p-4 rounded-xl border border-brand-border bg-black/30 flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-brand-white font-semibold">${String(p.display_name).replace(/</g, '&lt;')}</span>
+          <span class="px-2 py-0.5 rounded text-[10px] bg-brand-cyan/15 text-brand-cyan">${p.status}</span>
+        </div>
+        <div class="text-brand-light text-[11px] truncate">${String(p.target).replace(/</g, '&lt;')}</div>
+        <div class="text-brand-gray text-[10px]">${p.credential_masked} · ${(p.scopes || []).join(', ')}${p.last_sync_digest ? ` · sha256:${p.last_sync_digest.slice(0, 12)}` : ''}</div>
+        <div class="flex gap-2 pt-1">
+          <button type="button" data-ws-sync-portal="${p.id}" class="px-2.5 py-1 rounded border border-brand-cyan/40 text-brand-cyan text-[10px] hover:bg-brand-cyan/10 cursor-pointer">Sync Now</button>
+          <button type="button" data-ws-del-portal="${p.id}" class="px-2.5 py-1 rounded border border-red-400/40 text-red-300 text-[10px] hover:bg-red-950/40 cursor-pointer">Disconnect</button>
+        </div>
+      </div>`).join('');
+    activeEl.querySelectorAll('[data-ws-sync-portal]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (statusEl) statusEl.textContent = 'Computing workspace SHA-256 sync bundle...';
+        const res = await auth.syncPortal(btn.getAttribute('data-ws-sync-portal'));
+        if (statusEl) statusEl.textContent = `Synced ${res.synced_projects} project(s), ${res.synced_nodes} node(s) · sha256:${res.bundle_sha256.slice(0, 16)}`;
+        portalsLoad();
+      });
+    });
+    activeEl.querySelectorAll('[data-ws-del-portal]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        await auth.deletePortal(btn.getAttribute('data-ws-del-portal'));
+        portalsLoad();
+      });
+    });
+  } catch (e) {
+    if (statusEl) statusEl.textContent = `portals error: ${e?.message || e}`;
+  }
+}
+$('btn-ws-portals-refresh')?.addEventListener('click', portalsLoad);
+$('ws-portal-connect-form')?.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const statusEl = $('ws-portal-status');
+  const auth = window.__teiAuth;
+  if (!auth) return;
+  try {
+    await auth.connectPortal({
+      provider: $('ws-portal-prov')?.value || 'github',
+      target: $('ws-portal-target')?.value?.trim() || '',
+      secret: $('ws-portal-secret')?.value?.trim() || '',
+      scopes: ['corridor.kdl sync', 'telemetry alerts'],
+    });
+    if ($('ws-portal-secret')) $('ws-portal-secret').value = '';
+    if (statusEl) statusEl.textContent = 'Portal connected.';
+    portalsLoad();
+  } catch (e) {
+    if (statusEl) statusEl.textContent = `connect failed: ${e?.message || e}`;
+  }
+});
+window.addEventListener('tei-portals-changed', () => {
+  if (!document.getElementById('ws-portals')?.classList.contains('hidden')) portalsLoad();
+});
 
 // ── AI: TE-Core C0-C4 pre-flash estimator ──────────────────────────────
 async function aiEstimate() {
@@ -2031,7 +2169,11 @@ function syncMeasured() {
   $('build-measured-row')?.classList.toggle('opacity-50', !ok);
 }
 $('build-target')?.addEventListener('change', syncMeasured);
-forgeProbe();
+if (window.__teiAuth && window.__teiAuth.whenAuthenticated) {
+  window.__teiAuth.whenAuthenticated(() => forgeProbe());
+} else {
+  forgeProbe();
+}
 
 $('btn-build')?.addEventListener('click', async () => {
   const t = $('build-target').value;
@@ -2106,10 +2248,19 @@ Point Studio at a build host with ?api=http://host:9651, or run locally: embedde
 
 // default workspace from hash; CONSOLE is the proof-of-life default.
 // hashchange covers same-document navigation (back/forward, deep links).
-wsShow((location.hash || '#console').slice(1));
+const bootStudioWorkspace = () => {
+  wsShow((location.hash || '#console').slice(1));
+  resize();
+  if (window.__teiCodeView) {
+    try { window.__teiCodeView.requestMeasure(); } catch (_) {}
+  }
+};
+if (window.__teiAuth && window.__teiAuth.whenAuthenticated) {
+  window.__teiAuth.whenAuthenticated(bootStudioWorkspace);
+} else {
+  bootStudioWorkspace();
+}
 window.addEventListener('hashchange', () => wsShow((location.hash || '#console').slice(1)));
-
-resize();
 </script>
 
 <script>
@@ -2171,12 +2322,28 @@ const view = new EditorView({
   }),
 });
 // expose live source to the BUILD tab (these are separate module scripts)
+window.__teiCodeView = view;
 window.__teiAppSource = () => view.state.doc.toString();
 window.__teiCodeModified = startDoc !== TEMPLATE;
 const st = document.getElementById('code-state');
 if (st) st.textContent = window.__teiCodeModified ? 'modified — builds via forge service' : 'template — maps to shipped image';
 document.getElementById('btn-code-reset')?.addEventListener('click', () => {
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: TEMPLATE } });
+});
+document.getElementById('btn-code-save-acct')?.addEventListener('click', async () => {
+  const api = (window.__teiAuth && window.__teiAuth.apiBase) ? window.__teiAuth.apiBase : '';
+  const stEl = document.getElementById('code-state');
+  try {
+    const r = await fetch(`${api}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'studio-app.rs', kind: 'teios_rs', content: view.state.doc.toString() }),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    if (stEl) stEl.textContent = 'saved to account';
+  } catch (e) {
+    if (stEl) stEl.textContent = `save failed (${e?.message || e})`;
+  }
 });
 </script>
 

@@ -1266,8 +1266,15 @@ async function uploadChunked(file, onProgress) {
 window.addEventListener('DOMContentLoaded', () => {
   $('preset').value = 'transformer-layer';
   setInvocations(preset('transformer-layer'));
-  loadCatalogPresets();
-  fetch(`${API_BASE}/health`).then(r => r.ok && dispatch()).catch(() => {});
+  const boot = () => {
+    loadCatalogPresets();
+    fetch(`${API_BASE}/health`).then(r => r.ok && dispatch()).catch(() => {});
+  };
+  if (window.__teiAuth && window.__teiAuth.whenAuthenticated) {
+    window.__teiAuth.whenAuthenticated(boot);
+  } else {
+    boot();
+  }
 });
 </script>
 

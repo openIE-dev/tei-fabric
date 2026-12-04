@@ -463,7 +463,11 @@ async function runCorridorCloud() {
 
 if ($('corridor-run-btn')) {
   $('corridor-run-btn').onclick = runCorridorCloud;
-  runCorridorCloud();
+  if (window.__teiAuth && window.__teiAuth.whenAuthenticated) {
+    window.__teiAuth.whenAuthenticated(() => runCorridorCloud());
+  } else {
+    runCorridorCloud();
+  }
 }
 </script>
 

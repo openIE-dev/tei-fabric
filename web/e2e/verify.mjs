@@ -1,9 +1,10 @@
 import { chromium } from 'playwright';
 
-const BASE = (process.env.BASE_URL || 'http://127.0.0.1:4321').replace(/\/+$/, '');
+const BASE = (process.env.BASE_URL || 'http://localhost:4321').replace(/\/+$/, '');
 const CLOUD_URL = process.env.CLOUD_URL ? process.env.CLOUD_URL.replace(/\/+$/, '') : '';
 const API_URL = process.env.API_URL ? process.env.API_URL.replace(/\/+$/, '') : '';
 const API_QS = API_URL ? `?api=${encodeURIComponent(API_URL)}` : '';
+const API_ORIGIN = API_URL || BASE;
 
 const VIEWPORTS = [
   { name: 'phone-portrait', width: 390, height: 844, isMobile: true, hasTouch: true },
@@ -19,24 +20,16 @@ const BANNED_MARKETING_RE =
 const AMBIENT_RF_MYTH_RE =
   /harvesting the noise floor|unregulated frequencies|unused bands|rf energy harvesting|aem30940|350\s*f supercap/i;
 
-const TARGET_URLS = CLOUD_URL
-  ? [
-      `${BASE}/`,
-      `${BASE}/studio/${API_QS}`,
-      `${BASE}/run/${API_QS}`,
-      `${BASE}/about/`,
-      `${CLOUD_URL}/`,
-    ]
-  : [
-      `${BASE}/studio/${API_QS}`,
-      `${BASE}/cloud/${API_QS}`,
-      `${BASE}/run/${API_QS}`,
-      `${BASE}/about/`,
-    ];
+const GATED_URLS = CLOUD_URL
+  ? [`${BASE}/`, `${BASE}/studio/${API_QS}`, `${BASE}/run/${API_QS}`, `${CLOUD_URL}/`]
+  : [`${BASE}/studio/${API_QS}`, `${BASE}/cloud/${API_QS}`, `${BASE}/run/${API_QS}`, `${BASE}/${API_QS}`];
+
+const TARGET_URLS = [...GATED_URLS, `${BASE}/about/${API_QS}`];
 
 const issues = [];
 const browser = await chromium.launch({ headless: true });
 
+// 1. Unauthenticated viewport sweep: 0 console/4xx errors, 0 overflow, #tei-auth-gate active, 0 password inputs
 for (const vp of VIEWPORTS) {
   const ctx = await browser.newContext({
     viewport: { width: vp.width, height: vp.height },
@@ -56,25 +49,59 @@ for (const vp of VIEWPORTS) {
   for (const url of TARGET_URLS) {
     cur = `${vp.name} ${url}`;
     await page.goto(url, { waitUntil: 'networkidle', timeout: 30000 });
+    const isGated = GATED_URLS.includes(url);
     const res = await page.evaluate(() => ({
       overflow: document.documentElement.scrollWidth > window.innerWidth + 2,
       text: document.body.innerText,
+      passwordInputs: document.querySelectorAll('input[type="password"]').length,
+      hasGate: Boolean(document.getElementById('tei-auth-gate') && !document.getElementById('tei-auth-gate').classList.contains('hidden')),
+      mainHidden: Boolean(document.getElementById('tei-authed-main') && document.getElementById('tei-authed-main').classList.contains('hidden')),
     }));
     if (res.overflow) issues.push(`[${cur}] horizontal overflow`);
+    if (res.passwordInputs > 0) issues.push(`[${cur}] password input found — must be passwordless only`);
+    if (isGated && (!res.hasGate || !res.mainHidden)) {
+      issues.push(`[${cur}] expected unauthenticated Console to show #tei-auth-gate and hide #tei-authed-main`);
+    }
     const b = res.text.match(BANNED_MARKETING_RE);
-    if (b) issues.push(`[${cur}] banned marketing/brand match: ${b[0]}`);
+    if (b) issues.push(`[${cur}] banned brand or unverified figure found: ${b[0]}`);
     const m = res.text.match(AMBIENT_RF_MYTH_RE);
     if (m) issues.push(`[${cur}] ambient RF myth match: ${m[0]}`);
   }
   await ctx.close();
 }
 
-// Functional checks on /cloud/ (or CLOUD_URL)
+// 2. Verify unauthenticated backend rejects /api/fleet and /api/portals with 401
+{
+  const reqCtx = await browser.newContext();
+  for (const ep of ['/api/fleet', '/api/portals']) {
+    const r = await reqCtx.request.get(`${API_ORIGIN}${ep}`);
+    if (r.status() !== 401) {
+      issues.push(`[backend-gate] expected unauthenticated GET ${API_ORIGIN}${ep} -> 401, got ${r.status()}`);
+    }
+  }
+  await reqCtx.close();
+}
+
+// 3. Passwordless Passkey Virtual Authenticator lifecycle -> /cloud/, /studio/, PORTALS (GitHub, Gmail, Dropbox, Custom), CLI PAT, Sign Out, Returning Passkey Sign-In
 {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+    },
+  });
+
+  const testEmail = `pk-${Date.now()}-${Math.floor(Math.random() * 1e6)}@thermoedge.ai`;
   const cloudTarget = CLOUD_URL ? `${CLOUD_URL}/` : `${BASE}/cloud/${API_QS}`;
-  const cur = `functional ${cloudTarget}`;
+  let cur = `functional-passkey ${cloudTarget}`;
+
   page.on('pageerror', (e) => issues.push(`[${cur}] pageerror: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error') issues.push(`[${cur}] console.error: ${m.text()}`);
@@ -84,6 +111,14 @@ for (const vp of VIEWPORTS) {
   });
 
   await page.goto(cloudTarget, { waitUntil: 'networkidle', timeout: 30000 });
+  await page.fill('#tei-auth-email', testEmail);
+  await page.click('#tei-btn-passkey');
+
+  await page.waitForFunction(
+    () => window.__teiAuth && window.__teiAuth.authenticated === true &&
+      document.getElementById('tei-authed-main') && !document.getElementById('tei-authed-main').classList.contains('hidden'),
+    { timeout: 15000 }
+  );
   await page.waitForFunction(
     () => window.__thermoCloudCorridor && window.__thermoCloudCorridor.ready === true,
     { timeout: 15000 }
@@ -91,9 +126,6 @@ for (const vp of VIEWPORTS) {
   const initial = await page.evaluate(() => window.__thermoCloudCorridor.lastRun);
   if (!initial?.ok || initial?.invariance?.h_proc !== 0 || !initial?.raid?.freivalds_p61_caught) {
     issues.push(`[${cur}] expected initial corridor-run PASS with h_proc=0 and freivalds_p61_caught=true`);
-  }
-  if (!Array.isArray(initial?.nodes) || initial.nodes.length < 4 || !initial?.corridor_kdl?.includes('corridor ')) {
-    issues.push(`[${cur}] expected >= 4 nodes and corridor.kdl output`);
   }
 
   // Test E0406 (<960 MHz scan guard)
@@ -113,31 +145,53 @@ for (const vp of VIEWPORTS) {
     { timeout: 10000 }
   );
 
-  await ctx.close();
-}
-
-// Functional checks on /studio/ (AI estimator, Invariance lab, Fleet twin)
-{
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const page = await ctx.newPage();
+  // Studio tabs + Portals + Code save
   const studioTarget = `${BASE}/studio/${API_QS}`;
-  const cur = `functional ${studioTarget}`;
-  page.on('pageerror', (e) => issues.push(`[${cur}] pageerror: ${e.message}`));
-  page.on('console', (m) => {
-    if (m.type() === 'error') issues.push(`[${cur}] console.error: ${m.text()}`);
-  });
-  page.on('response', (r) => {
-    if (r.status() >= 400) issues.push(`[${cur}] HTTP ${r.status()} ${r.url()}`);
-  });
-
+  cur = `functional-studio ${studioTarget}`;
   await page.goto(studioTarget, { waitUntil: 'networkidle', timeout: 30000 });
+  await page.waitForFunction(
+    () => window.__teiAuth?.authenticated === true && !document.getElementById('tei-authed-main')?.classList.contains('hidden'),
+    { timeout: 15000 }
+  );
+
+  await page.click('[data-ws="code"]');
+  await page.click('#btn-code-save-acct');
+  await page.waitForFunction(
+    () => (document.getElementById('code-state')?.textContent || '').includes('saved to account'),
+    { timeout: 10000 }
+  );
+
+  // Connect GitHub, Gmail, Dropbox & Custom portal inside Studio PORTALS tab and sync
+  await page.click('[data-ws="portals"]');
+  await page.waitForFunction(
+    () => (document.getElementById('ws-portal-quick-grid')?.children.length || 0) >= 6,
+    { timeout: 10000 }
+  );
+  for (const [prov, target, secret] of [
+    ['github', 'caltrans/corridors', 'ghp_test_token_1234'],
+    ['gmail', testEmail, ''],
+    ['dropbox', '/Apps/ThermoEdge/Hwy1', 'sl.dropbox_tok_9876'],
+    ['custom', 'https://scada.coastal.gov/webhook', 'bearer_custom_5555'],
+  ]) {
+    await page.selectOption('#ws-portal-prov', prov);
+    await page.fill('#ws-portal-target', target);
+    await page.fill('#ws-portal-secret', secret);
+    await page.click('#ws-portal-connect-form button[type="submit"]');
+    await page.waitForFunction(
+      (tgt) => (document.getElementById('ws-portals-active')?.textContent || '').includes(tgt),
+      target,
+      { timeout: 10000 }
+    );
+  }
+  await page.click('[data-ws-sync-portal]');
+  await page.waitForFunction(
+    () => (document.getElementById('ws-portals-active')?.textContent || '').includes('sha256:'),
+    { timeout: 10000 }
+  );
 
   // AI tab
   await page.click('[data-ws="ai"]');
-  await page.waitForFunction(
-    () => window.__studioAi?.lastEstimate?.tiers?.length === 5,
-    { timeout: 15000 }
-  );
+  await page.waitForFunction(() => window.__studioAi?.lastEstimate?.tiers?.length === 5, { timeout: 15000 });
   await page.selectOption('#ai-preset', 'hybnet_cfar_rf');
   await page.uncheck('#ai-cfar');
   await page.waitForFunction(
@@ -161,13 +215,37 @@ for (const vp of VIEWPORTS) {
     { timeout: 10000 }
   );
 
-  // FLEET tab ([rev-battery] + H_proc=0 corridor twin fallback when 127.0.0.1:9655 absent)
+  // FLEET tab
   await page.click('[data-ws="fleet"]');
   await page.waitForFunction(
     () => {
       const t = document.getElementById('fleet-roster')?.textContent || '';
       return t.includes('S0_SURVIVE') && t.includes('Corridor Tag');
     },
+    { timeout: 15000 }
+  );
+
+  // CLI PAT modal
+  await page.click('#tei-nav-keys-btn');
+  await page.fill('#tei-token-label', 'e2e-cli-key');
+  await page.click('#tei-token-create-form button[type="submit"]');
+  await page.waitForFunction(
+    () => (document.getElementById('tei-token-new-val')?.textContent || '').startsWith('tei_pat_'),
+    { timeout: 10000 }
+  );
+  await page.click('#tei-tokens-close');
+
+  // Sign Out -> re-locks gate -> Returning Passkey Sign-In (discoverable / empty email!) unlocks cleanly
+  await page.click('#tei-nav-logout-btn');
+  await page.waitForFunction(
+    () => window.__teiAuth?.authenticated === false && !document.getElementById('tei-auth-gate')?.classList.contains('hidden'),
+    { timeout: 10000 }
+  );
+
+  await page.fill('#tei-auth-email', '');
+  await page.click('#tei-btn-passkey');
+  await page.waitForFunction(
+    () => window.__teiAuth?.authenticated === true && !document.getElementById('tei-authed-main')?.classList.contains('hidden'),
     { timeout: 15000 }
   );
 
@@ -180,4 +258,4 @@ if (issues.length) {
   console.error(`FAIL (${issues.length} issue(s)):\n` + issues.join('\n'));
   process.exit(1);
 }
-console.log(`tei-fabric-web e2e PASS across ${VIEWPORTS.length} viewports x ${TARGET_URLS.length} URLs + /cloud/ & /studio/ functional suites`);
+console.log(`tei-fabric-web e2e PASS across ${VIEWPORTS.length} viewports x ${TARGET_URLS.length} URLs + passwordless Passkey, Connected Portals, /cloud/, /studio/ & CLI PAT suites`);

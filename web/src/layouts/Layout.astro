@@ -3,8 +3,13 @@ import '../styles/global.css';
 interface Props {
   title?: string;
   description?: string;
+  authGate?: boolean;
 }
-const { title = 'ThermoEdge Studio & Cloud', description = 'The Rust runtime, simulation, and browser workbench for ThermoEdge hardware and Hardware-Invariant compute.' } = Astro.props;
+const {
+  title = 'ThermoEdge Console & Studio',
+  description = 'Passwordless ThermoEdge workbench: Passkey & Email access, TEI Studio, Cloud Corridor Runner, Firmware Forge, Sovereign Fleet Controls, and Connected Portals.',
+  authGate = true,
+} = Astro.props;
 ---
 <!doctype html>
 <html lang="en" data-theme="dark">
@@ -14,38 +19,832 @@ const { title = 'ThermoEdge Studio & Cloud', description = 'The Rust runtime, si
     <meta name="description" content={description} />
     <title>{title} · ThermoEdge</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script is:inline>
+      (function () {
+        if (window.__teiAuth) return;
+        var STORAGE_TOK = 'tei_session_token';
+        var STORAGE_USER = 'tei_user_hint';
+        var rawFetch = window.fetch.bind(window);
+        var resolveApiBase = function () {
+          var u = new URL(window.location.href);
+          var isLocal = (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
+          var q = u.searchParams.get('api') || u.searchParams.get('auth_api');
+          if (q) {
+            var clean = q.replace(/\/+$/, '');
+            if (isLocal) { try { sessionStorage.setItem('tei_api_local', clean); } catch (_) {} }
+            return clean;
+          }
+          if (isLocal) {
+            try {
+              var saved = sessionStorage.getItem('tei_api_local');
+              if (saved) return saved;
+            } catch (_) {}
+            return 'http://localhost:9651';
+          }
+          return '';
+        };
+        var apiBase = resolveApiBase();
+        var listeners = [];
+
+        function bufToB64url(buf) {
+          var bytes = new Uint8Array(buf);
+          var bin = '';
+          for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+        function b64urlToBuf(s) {
+          var norm = String(s).replace(/-/g, '+').replace(/_/g, '/');
+          var pad = norm.length % 4 ? '='.repeat(4 - (norm.length % 4)) : '';
+          var bin = atob(norm + pad);
+          var out = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+          return out.buffer;
+        }
+
+        var auth = {
+          ready: false,
+          authenticated: false,
+          user: null,
+          token: (function () { try { return localStorage.getItem(STORAGE_TOK) || ''; } catch (_) { return ''; } })(),
+          apiBase: apiBase,
+          whenAuthenticated: function (cb) {
+            if (typeof cb !== 'function') return;
+            if (auth.ready && auth.authenticated) {
+              try { cb(auth.user); } catch (e) { console.error(e); }
+            } else {
+              listeners.push(cb);
+            }
+          },
+          setSession: function (user, token) {
+            auth.authenticated = Boolean(user);
+            auth.user = user || null;
+            if (token !== undefined) {
+              auth.token = token || '';
+              try {
+                if (token) localStorage.setItem(STORAGE_TOK, token);
+                else localStorage.removeItem(STORAGE_TOK);
+              } catch (_) {}
+            }
+            try {
+              if (user) localStorage.setItem(STORAGE_USER, JSON.stringify(user));
+              else localStorage.removeItem(STORAGE_USER);
+            } catch (_) {}
+            auth.ready = true;
+            if (window.__teiSyncAuthUi) window.__teiSyncAuthUi();
+            if (auth.authenticated) {
+              var q = listeners.splice(0, listeners.length);
+              for (var i = 0; i < q.length; i++) {
+                try { q[i](auth.user); } catch (e) { console.error(e); }
+              }
+            }
+          },
+          passkeyAuth: async function (opts) {
+            opts = opts || {};
+            if (!window.PublicKeyCredential || !navigator.credentials) {
+              throw new Error('Passkeys are not supported in this browser context. Use Email sign-in.');
+            }
+            var startResp = await window.fetch(apiBase + '/api/auth/passkey/start', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                email: opts.email || '',
+                name: opts.name || '',
+                organization: opts.organization || '',
+                enroll: Boolean(opts.enroll),
+              }),
+            });
+            var start = await startResp.json().catch(function () { return {}; });
+            if (!startResp.ok || !start.ok) throw new Error(start.message || start.error || ('HTTP ' + startResp.status));
+
+            var credentialPayload;
+            if (start.ceremony === 'register') {
+              var pkCreate = Object.assign({}, start.publicKey, {
+                challenge: b64urlToBuf(start.publicKey.challenge),
+                user: Object.assign({}, start.publicKey.user, {
+                  id: b64urlToBuf(start.publicKey.user.id),
+                }),
+                excludeCredentials: (start.publicKey.excludeCredentials || []).map(function (c) {
+                  return Object.assign({}, c, { id: b64urlToBuf(c.id) });
+                }),
+              });
+              var created = await navigator.credentials.create({ publicKey: pkCreate });
+              if (!created) throw new Error('Passkey creation cancelled.');
+              var att = created.response;
+              credentialPayload = {
+                id: created.id,
+                rawId: bufToB64url(created.rawId),
+                type: created.type,
+                response: {
+                  clientDataJSON: bufToB64url(att.clientDataJSON),
+                  attestationObject: att.attestationObject ? bufToB64url(att.attestationObject) : undefined,
+                  authenticatorData: typeof att.getAuthenticatorData === 'function' ? bufToB64url(att.getAuthenticatorData()) : undefined,
+                  publicKeySpki: typeof att.getPublicKey === 'function' && att.getPublicKey() ? bufToB64url(att.getPublicKey()) : undefined,
+                },
+              };
+            } else {
+              var pkGet = Object.assign({}, start.publicKey, {
+                challenge: b64urlToBuf(start.publicKey.challenge),
+                allowCredentials: (start.publicKey.allowCredentials || []).map(function (c) {
+                  return Object.assign({}, c, { id: b64urlToBuf(c.id) });
+                }),
+              });
+              var assertion = await navigator.credentials.get({ publicKey: pkGet });
+              if (!assertion) throw new Error('Passkey sign-in cancelled.');
+              var asr = assertion.response;
+              credentialPayload = {
+                id: assertion.id,
+                rawId: bufToB64url(assertion.rawId),
+                type: assertion.type,
+                response: {
+                  clientDataJSON: bufToB64url(asr.clientDataJSON),
+                  authenticatorData: bufToB64url(asr.authenticatorData),
+                  signature: bufToB64url(asr.signature),
+                  userHandle: asr.userHandle ? bufToB64url(asr.userHandle) : null,
+                },
+              };
+            }
+
+            var finResp = await window.fetch(apiBase + '/api/auth/passkey/finish', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                challenge_id: start.challenge_id,
+                credential: credentialPayload,
+                label: opts.label || 'Platform Passkey',
+              }),
+            });
+            var fin = await finResp.json().catch(function () { return {}; });
+            if (!finResp.ok || !fin.ok) throw new Error(fin.message || fin.error || ('HTTP ' + finResp.status));
+            auth.setSession(fin.user, fin.session_token || '');
+            return fin;
+          },
+          startEmailCode: async function (payload) {
+            var r = await rawFetch(apiBase + '/api/auth/email/start', {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(Object.assign({ return_url: window.location.origin + window.location.pathname }, payload)),
+            });
+            var d = await r.json().catch(function () { return {}; });
+            if (!r.ok || !d.ok) throw new Error(d.message || d.error || ('HTTP ' + r.status));
+            return d;
+          },
+          verifyEmail: async function (payload) {
+            var r = await rawFetch(apiBase + '/api/auth/email/verify', {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            var d = await r.json().catch(function () { return {}; });
+            if (!r.ok || !d.ok) throw new Error(d.message || d.error || ('HTTP ' + r.status));
+            auth.setSession(d.user, d.session_token || '');
+            return d;
+          },
+          logout: async function () {
+            try {
+              await rawFetch(apiBase + '/api/auth/logout', {
+                method: 'POST',
+                credentials: 'include',
+                headers: auth.token ? { Authorization: 'Bearer ' + auth.token } : {},
+              });
+            } catch (_) {}
+            auth.setSession(null, '');
+            if (window.__teiOnLoggedOut) window.__teiOnLoggedOut();
+          },
+          listTokens: async function () {
+            var r = await window.fetch(apiBase + '/api/auth/tokens');
+            var d = await r.json().catch(function () { return {}; });
+            if (!r.ok) throw new Error(d.message || ('HTTP ' + r.status));
+            return d.tokens || [];
+          },
+          createToken: async function (label) {
+            var r = await window.fetch(apiBase + '/api/auth/tokens', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ label: label }),
+            });
+            var d = await r.json().catch(function () { return {}; });
+            if (!r.ok || !d.ok) throw new Error(d.message || ('HTTP ' + r.status));
+            return d.token;
+          },
+          revokeToken: async function (id) {
+            var r = await window.fetch(apiBase + '/api/auth/tokens/' + encodeURIComponent(id), { method: 'DELETE' });
+            var d = await r.json().catch(function () { return {}; });
+            if (!r.ok || !d.ok) throw new Error(d.message || ('HTTP ' + r.status));
+            return true;
+          },
+          listPortals: async function () {
+            var r = await window.fetch(apiBase + '/api/portals');
+            var d = await r.json().catch(function () { return {}; });
+            if (!r.ok || !d.ok) throw new Error(d.message || ('HTTP ' + r.status));
+            return d;
+          },
+          connectPortal: async function (payload) {
+            var r = await window.fetch(apiBase + '/api/portals', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            var d = await r.json().catch(function () { return {}; });
+            if (!r.ok || !d.ok) throw new Error(d.message || ('HTTP ' + r.status));
+            return d.portal;
+          },
+          syncPortal: async function (id) {
+            var r = await window.fetch(apiBase + '/api/portals/' + encodeURIComponent(id) + '/sync', { method: 'POST' });
+            var d = await r.json().catch(function () { return {}; });
+            if (!r.ok || !d.ok) throw new Error(d.message || ('HTTP ' + r.status));
+            return d;
+          },
+          deletePortal: async function (id) {
+            var r = await window.fetch(apiBase + '/api/portals/' + encodeURIComponent(id), { method: 'DELETE' });
+            var d = await r.json().catch(function () { return {}; });
+            if (!r.ok || !d.ok) throw new Error(d.message || ('HTTP ' + r.status));
+            return true;
+          },
+        };
+
+        window.fetch = function (input, init) {
+          var urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+          var isTeiApi =
+            urlStr.indexOf('/api/') === 0 ||
+            (apiBase && urlStr.indexOf(apiBase + '/api/') === 0) ||
+            /^https:\/\/(?:studio|cloud)\.thermoedge\.ai\/api\//.test(urlStr);
+          if (!isTeiApi) return rawFetch(input, init);
+          var opts = Object.assign({}, init || {});
+          opts.credentials = 'include';
+          var hdrs = new Headers(opts.headers || (typeof input !== 'string' && input && input.headers ? input.headers : undefined) || {});
+          if (auth.token && !hdrs.has('Authorization')) {
+            hdrs.set('Authorization', 'Bearer ' + auth.token);
+          }
+          opts.headers = hdrs;
+          return rawFetch(input, opts);
+        };
+
+        window.__teiAuth = auth;
+      })();
+    </script>
   </head>
-  <body class="font-body overflow-x-hidden">
+  <body class="min-h-screen flex flex-col overflow-x-hidden">
     <header class="border-b border-brand-border">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-        <a href="https://thermoedge.ai" class="no-underline flex items-baseline gap-3 shrink-0">
-          <span class="font-display text-lg font-bold tracking-tight text-brand-white">ThermoEdge</span>
-          <span class="font-mono text-[11px] text-brand-amber tracking-[2px] uppercase">Studio &amp; Cloud</span>
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <a href="https://thermoedge.ai" class="no-underline flex items-baseline gap-2.5 shrink-0">
+          <span class="font-display text-lg font-bold tracking-tight text-brand-white">Thermo<span class="text-brand-amber">Edge</span></span>
+          <span class="font-mono text-[10px] text-brand-cyan border border-brand-cyan/35 px-2 py-0.5 rounded tracking-[1.5px] uppercase">Console</span>
         </a>
-        <nav class="font-mono text-[11px] uppercase tracking-wider text-brand-gray flex flex-wrap gap-x-5 gap-y-2 items-center">
+
+        <nav class="font-mono text-[11px] uppercase tracking-wider text-brand-gray flex flex-wrap gap-x-4 gap-y-2 items-center">
           <a href="/studio" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Studio</a>
           <a href="/cloud" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Cloud</a>
-          <a href="/run" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Dispatcher</a>
+          <a href="/" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Dispatcher</a>
+          <a href="/run" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Runner</a>
+          <a href="https://thermoedge.ai/fleet/" class="hover:text-brand-cyan transition-colors no-underline whitespace-nowrap">Fleet ↗</a>
+          <a href="https://thermoedge.ai/planner/" class="hover:text-brand-cyan transition-colors no-underline whitespace-nowrap">Planner ↗</a>
           <a href="/about" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">About</a>
-          <a href="https://thermoedge.ai/planner/" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Planner ↗</a>
-          <a href="https://thermoedge.ai/gear/" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Gear ↗</a>
-          <a href="https://corridor.thermoedge.ai" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Corridor ↗</a>
-          <a href="https://orbit.thermoedge.ai" class="hover:text-brand-amber transition-colors no-underline whitespace-nowrap">Orbit ↗</a>
         </nav>
+
+        <div id="tei-nav-account" class="flex flex-wrap items-center gap-2 font-mono text-[11px] shrink-0">
+          <span id="tei-nav-user" class="hidden text-brand-light px-2.5 py-1 rounded border border-brand-border bg-white/[0.03] max-w-[165px] truncate"></span>
+          <button id="tei-nav-portals-btn" type="button" class="hidden px-2.5 py-1 rounded border border-brand-amber/40 text-brand-amber hover:bg-brand-amber/10 transition-colors cursor-pointer">Portals</button>
+          <button id="tei-nav-add-passkey" type="button" class="hidden px-2.5 py-1 rounded border border-white/15 text-brand-light hover:border-brand-cyan/50 transition-colors cursor-pointer">+ Passkey</button>
+          <button id="tei-nav-keys-btn" type="button" class="hidden px-2.5 py-1 rounded border border-brand-cyan/40 text-brand-cyan hover:bg-brand-cyan/10 transition-colors cursor-pointer">CLI Keys</button>
+          <button id="tei-nav-logout-btn" type="button" class="hidden px-2.5 py-1 rounded border border-white/15 text-brand-gray hover:text-brand-white hover:border-white/30 transition-colors cursor-pointer">Sign Out</button>
+          <a id="tei-nav-signin-link" href="/studio" class="hidden px-3 py-1 rounded bg-brand-amber text-brand-dark font-semibold no-underline hover:bg-brand-gold transition-colors">Sign In</a>
+        </div>
       </div>
     </header>
-    <main>
-      <slot />
+
+    <main class="flex-1">
+      {authGate ? (
+        <>
+          <section id="tei-auth-gate" class="max-w-xl mx-auto px-4 sm:px-6 pt-12 pb-20">
+            <div class="glass-card p-6 sm:p-8 border border-brand-amber/30">
+              <div class="font-mono text-[11px] uppercase tracking-[2px] text-brand-amber mb-2">
+                Passwordless Console · Passkey &amp; Email Only
+              </div>
+              <h1 class="font-display text-2xl sm:text-3xl font-bold text-brand-white tracking-tight mb-2">
+                Sign in to Studio, Cloud &amp; Fleet
+              </h1>
+              <p class="font-body text-sm text-brand-slate leading-relaxed mb-6">
+                No passwords to manage. Authenticate with a hardware <span class="font-mono text-brand-cyan">Passkey</span> or a one-time <span class="font-mono text-brand-amber">Email Code / Magic Link</span>. Connect <span class="font-mono text-brand-white">GitHub</span>, <span class="font-mono text-brand-white">Gmail</span>, <span class="font-mono text-brand-white">Dropbox</span>, and custom portals inside.
+              </p>
+
+              <div class="space-y-4">
+                <div>
+                  <label for="tei-auth-email" class="block font-mono text-[10px] uppercase tracking-wider text-brand-gray mb-1">
+                    Email <span class="text-brand-gray/70">(optional if using a saved Passkey)</span>
+                  </label>
+                  <input id="tei-auth-email" type="email" autocomplete="username webauthn" placeholder="operator@company.com" class="w-full rounded-lg border border-brand-border bg-black/40 px-3 py-2.5 text-sm text-brand-white outline-none focus:border-brand-amber" />
+                </div>
+
+                <details class="rounded-lg border border-brand-border bg-black/20 px-3 py-2">
+                  <summary class="cursor-pointer font-mono text-[10.5px] uppercase tracking-wider text-brand-gray hover:text-brand-light">
+                    New user profile details (optional name &amp; organization)
+                  </summary>
+                  <div class="grid sm:grid-cols-2 gap-3 mt-3">
+                    <div>
+                      <label for="tei-auth-name" class="block font-mono text-[10px] uppercase text-brand-gray mb-1">Name</label>
+                      <input id="tei-auth-name" type="text" autocomplete="name" placeholder="Alex Rivera" class="w-full rounded border border-brand-border bg-black/40 px-2.5 py-1.5 text-xs text-brand-white outline-none focus:border-brand-amber" />
+                    </div>
+                    <div>
+                      <label for="tei-auth-org" class="block font-mono text-[10px] uppercase text-brand-gray mb-1">Organization</label>
+                      <input id="tei-auth-org" type="text" autocomplete="organization" placeholder="Coastal DOT" class="w-full rounded border border-brand-border bg-black/40 px-2.5 py-1.5 text-xs text-brand-white outline-none focus:border-brand-amber" />
+                    </div>
+                  </div>
+                </details>
+
+                <div class="grid sm:grid-cols-2 gap-3 pt-1">
+                  <button id="tei-btn-passkey" type="button" class="w-full font-mono text-xs uppercase tracking-wider font-semibold py-3 px-4 rounded-lg bg-brand-amber text-brand-dark hover:bg-brand-gold transition-colors cursor-pointer">
+                    Continue with Passkey →
+                  </button>
+                  <button id="tei-btn-email-start" type="button" class="w-full font-mono text-xs uppercase tracking-wider font-semibold py-3 px-4 rounded-lg border border-brand-cyan/45 bg-brand-cyan/10 text-brand-cyan hover:bg-brand-cyan/20 transition-colors cursor-pointer">
+                    Email Code &amp; Link →
+                  </button>
+                </div>
+
+                <div id="tei-otp-box" class="hidden p-4 rounded-xl border border-brand-cyan/35 bg-black/35 space-y-3">
+                  <div id="tei-otp-hint" class="font-mono text-xs text-brand-cyan">
+                    Check your email for your 6-digit code or click the magic link.
+                  </div>
+                  <div class="flex gap-2">
+                    <input id="tei-otp-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code" class="flex-1 rounded-lg border border-brand-border bg-black/50 px-3 py-2 font-mono text-sm tracking-widest text-brand-white outline-none focus:border-brand-cyan" />
+                    <button id="tei-btn-email-verify" type="button" class="px-4 py-2 rounded-lg font-mono text-xs font-semibold bg-brand-cyan text-brand-dark hover:opacity-90 cursor-pointer whitespace-nowrap">
+                      Verify Code
+                    </button>
+                  </div>
+                </div>
+
+                <div id="tei-auth-status" class="hidden font-mono text-xs text-brand-cyan"></div>
+                <div id="tei-auth-error" class="hidden font-mono text-xs text-red-300 bg-red-950/40 border border-red-400/40 rounded-lg px-3 py-2"></div>
+              </div>
+
+              <div class="mt-6 pt-4 border-t border-brand-border flex flex-wrap items-center justify-between gap-2 text-xs text-brand-gray font-mono">
+                <span>One session unlocks Studio, Cloud, Fleet &amp; Planner</span>
+                <a href="https://thermoedge.ai/simulations/" class="text-brand-cyan no-underline hover:underline">Public 3D Simulations ↗</a>
+              </div>
+            </div>
+          </section>
+
+          <div id="tei-authed-main" class="hidden">
+            <slot />
+          </div>
+        </>
+      ) : (
+        <slot />
+      )}
     </main>
-    <footer class="border-t border-brand-border mt-24">
+
+    <!-- Connected Portals Modal (GitHub, Gmail, Dropbox, Google Drive, Slack, S3/R2, Custom) -->
+    <div id="tei-portals-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+      <div class="w-full max-w-2xl glass-card p-6 border border-brand-amber/35 max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <div class="font-mono text-[10px] uppercase tracking-wider text-brand-amber">Connected External Portals</div>
+            <h2 class="font-display text-xl font-bold text-brand-white m-0">GitHub · Gmail · Dropbox · Custom Portals</h2>
+          </div>
+          <button id="tei-portals-close" type="button" class="font-mono text-xs px-2.5 py-1 rounded border border-white/15 text-brand-gray hover:text-brand-white cursor-pointer">Esc</button>
+        </div>
+        <p class="font-body text-xs text-brand-slate leading-relaxed mb-4">
+          Connect any repository, inbox, cloud folder, bucket, or custom portal inside your workspace. Credentials stay masked server-side; every sync computes a verifiable SHA-256 bundle receipt.
+        </p>
+
+        <div id="tei-portal-presets" class="flex flex-wrap gap-1.5 mb-4"></div>
+
+        <form id="tei-portal-form" class="grid sm:grid-cols-2 gap-3 p-4 rounded-xl border border-brand-border bg-black/30 mb-4">
+          <div>
+            <label for="tei-portal-provider" class="block font-mono text-[10px] uppercase text-brand-gray mb-1">Portal Provider</label>
+            <select id="tei-portal-provider" class="w-full rounded border border-brand-border bg-brand-navy px-2.5 py-1.5 text-xs text-brand-white">
+              <option value="github">GitHub</option>
+              <option value="gmail">Gmail</option>
+              <option value="dropbox">Dropbox</option>
+              <option value="gdrive">Google Drive</option>
+              <option value="slack">Slack</option>
+              <option value="s3_r2">Amazon S3 / Cloudflare R2</option>
+              <option value="custom">Custom Portal / Webhook / MCP</option>
+            </select>
+          </div>
+          <div>
+            <label for="tei-portal-target" class="block font-mono text-[10px] uppercase text-brand-gray mb-1">Target (Repo / Email / Folder / URL)</label>
+            <input id="tei-portal-target" type="text" required placeholder="owner/corridor-manifests" class="w-full rounded border border-brand-border bg-brand-navy px-2.5 py-1.5 text-xs text-brand-white font-mono" />
+          </div>
+          <div>
+            <label for="tei-portal-secret" class="block font-mono text-[10px] uppercase text-brand-gray mb-1">Token / App Credential (optional for OAuth link)</label>
+            <input id="tei-portal-secret" type="text" autocomplete="off" placeholder="ghp_... / sl.B... / bearer or blank" class="w-full rounded border border-brand-border bg-brand-navy px-2.5 py-1.5 text-xs text-brand-white font-mono" />
+          </div>
+          <div>
+            <label for="tei-portal-scopes" class="block font-mono text-[10px] uppercase text-brand-gray mb-1">Sync Scopes (comma-separated)</label>
+            <input id="tei-portal-scopes" type="text" value="corridor.kdl sync, alerts, telemetry archives" class="w-full rounded border border-brand-border bg-brand-navy px-2.5 py-1.5 text-xs text-brand-white font-mono" />
+          </div>
+          <div class="sm:col-span-2 flex items-center justify-between gap-2 pt-1">
+            <span id="tei-portal-status" class="font-mono text-[11px] text-brand-cyan"></span>
+            <button type="submit" class="px-4 py-2 rounded-lg font-mono text-xs font-semibold bg-brand-amber text-brand-dark hover:bg-brand-gold cursor-pointer">
+              + Connect Portal
+            </button>
+          </div>
+        </form>
+
+        <div id="tei-portals-list" class="space-y-2.5 font-mono text-xs"></div>
+      </div>
+    </div>
+
+    <!-- CLI Personal Access Token modal -->
+    <div id="tei-tokens-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+      <div class="w-full max-w-lg glass-card p-6 border border-brand-cyan/35">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <div class="font-mono text-[10px] uppercase tracking-wider text-brand-cyan">CLI &amp; API Personal Access Tokens</div>
+            <h2 class="font-display text-xl font-bold text-brand-white m-0">thermo &amp; thermo-fleetd Keys</h2>
+          </div>
+          <button id="tei-tokens-close" type="button" class="font-mono text-xs px-2.5 py-1 rounded border border-white/15 text-brand-gray hover:text-brand-white cursor-pointer">Esc</button>
+        </div>
+        <p class="font-body text-xs text-brand-slate leading-relaxed mb-4">
+          Use a <span class="font-mono text-brand-amber">tei_pat_...</span> token in <span class="font-mono text-brand-white">thermo apply</span> or CI pipelines. Tokens are hashed server-side and shown once on creation.
+        </p>
+
+        <form id="tei-token-create-form" class="flex gap-2 mb-4">
+          <input id="tei-token-label" type="text" required placeholder="ci-deploy or field-laptop" class="flex-1 rounded-lg border border-brand-border bg-black/40 px-3 py-2 text-xs text-brand-white font-mono outline-none focus:border-brand-cyan" />
+          <button type="submit" class="px-3.5 py-2 rounded-lg font-mono text-xs font-semibold bg-brand-cyan text-brand-dark hover:opacity-90 cursor-pointer whitespace-nowrap">+ Mint Key</button>
+        </form>
+
+        <div id="tei-token-new-box" class="hidden mb-4 p-3 rounded-lg border border-emerald-400/40 bg-emerald-950/30">
+          <div class="font-mono text-[10px] uppercase text-emerald-300 mb-1">Copy now — shown once:</div>
+          <code id="tei-token-new-val" class="block font-mono text-xs text-brand-white break-all select-all"></code>
+        </div>
+
+        <div id="tei-tokens-list" class="space-y-2 max-h-56 overflow-y-auto font-mono text-xs"></div>
+      </div>
+    </div>
+
+    <footer class="border-t border-brand-border mt-16">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8 text-brand-gray font-mono text-[11px] tracking-wider uppercase flex flex-wrap items-center justify-between gap-3">
         <p>ThermoEdge · Apache 2.0 Rust Runtime · H_proc = 0 &amp; [rev-battery]</p>
         <p class="flex flex-wrap gap-4">
           <a href="https://thermoedge.ai" class="hover:text-brand-amber no-underline">thermoedge.ai</a>
-          <a href="https://corridor.thermoedge.ai" class="hover:text-brand-amber no-underline">corridor.thermoedge.ai</a>
-          <a href="https://orbit.thermoedge.ai" class="hover:text-brand-amber no-underline">orbit.thermoedge.ai</a>
+          <a href="https://thermoedge.ai/simulations/" class="hover:text-brand-amber no-underline">Simulations</a>
+          <a href="https://corridor.thermoedge.ai" class="hover:text-brand-amber no-underline">Corridor</a>
+          <a href="https://orbit.thermoedge.ai" class="hover:text-brand-amber no-underline">Orbit</a>
         </p>
       </div>
     </footer>
+
+    <script is:inline>
+      (function () {
+        var auth = window.__teiAuth;
+        var gate = document.getElementById('tei-auth-gate');
+        var authedMain = document.getElementById('tei-authed-main');
+        var navUser = document.getElementById('tei-nav-user');
+        var portalsBtn = document.getElementById('tei-nav-portals-btn');
+        var addPasskeyBtn = document.getElementById('tei-nav-add-passkey');
+        var keysBtn = document.getElementById('tei-nav-keys-btn');
+        var logoutBtn = document.getElementById('tei-nav-logout-btn');
+        var signInLink = document.getElementById('tei-nav-signin-link');
+
+        window.__teiSyncAuthUi = function () {
+          var signedIn = Boolean(auth && auth.authenticated && auth.user);
+          if (gate && authedMain) {
+            if (signedIn) {
+              gate.classList.add('hidden');
+              authedMain.classList.remove('hidden');
+              try { window.dispatchEvent(new Event('resize')); } catch (_) {}
+            } else {
+              authedMain.classList.add('hidden');
+              gate.classList.remove('hidden');
+            }
+          }
+          if (navUser && keysBtn && logoutBtn && signInLink) {
+            if (signedIn) {
+              navUser.textContent = auth.user.email || auth.user.name || 'Account';
+              navUser.classList.remove('hidden');
+              if (portalsBtn) portalsBtn.classList.remove('hidden');
+              if (addPasskeyBtn) addPasskeyBtn.classList.remove('hidden');
+              keysBtn.classList.remove('hidden');
+              logoutBtn.classList.remove('hidden');
+              signInLink.classList.add('hidden');
+            } else {
+              navUser.classList.add('hidden');
+              if (portalsBtn) portalsBtn.classList.add('hidden');
+              if (addPasskeyBtn) addPasskeyBtn.classList.add('hidden');
+              keysBtn.classList.add('hidden');
+              logoutBtn.classList.add('hidden');
+              signInLink.classList.remove('hidden');
+            }
+          }
+        };
+
+        var emailEl = document.getElementById('tei-auth-email');
+        var nameEl = document.getElementById('tei-auth-name');
+        var orgEl = document.getElementById('tei-auth-org');
+        var passkeyBtn = document.getElementById('tei-btn-passkey');
+        var emailStartBtn = document.getElementById('tei-btn-email-start');
+        var otpBox = document.getElementById('tei-otp-box');
+        var otpCodeEl = document.getElementById('tei-otp-code');
+        var emailVerifyBtn = document.getElementById('tei-btn-email-verify');
+        var statusBox = document.getElementById('tei-auth-status');
+        var errBox = document.getElementById('tei-auth-error');
+
+        function showErr(msg) {
+          if (errBox) {
+            errBox.textContent = msg;
+            errBox.classList.remove('hidden');
+          }
+        }
+        function clearMsg() {
+          if (errBox) { errBox.classList.add('hidden'); errBox.textContent = ''; }
+          if (statusBox) { statusBox.classList.add('hidden'); statusBox.textContent = ''; }
+        }
+
+        if (passkeyBtn) {
+          passkeyBtn.addEventListener('click', async function () {
+            clearMsg();
+            passkeyBtn.disabled = true;
+            try {
+              await auth.passkeyAuth({
+                email: String(emailEl ? emailEl.value : '').trim(),
+                name: String(nameEl ? nameEl.value : '').trim(),
+                organization: String(orgEl ? orgEl.value : '').trim(),
+              });
+            } catch (e) {
+              showErr((e && e.message) ? e.message : 'Passkey authentication failed.');
+            } finally {
+              passkeyBtn.disabled = false;
+            }
+          });
+        }
+
+        if (emailStartBtn) {
+          emailStartBtn.addEventListener('click', async function () {
+            clearMsg();
+            var email = String(emailEl ? emailEl.value : '').trim();
+            if (!email) {
+              showErr('Enter your email address to receive a sign-in code & magic link.');
+              return;
+            }
+            emailStartBtn.disabled = true;
+            try {
+              var res = await auth.startEmailCode({
+                email: email,
+                name: String(nameEl ? nameEl.value : '').trim(),
+                organization: String(orgEl ? orgEl.value : '').trim(),
+              });
+              if (otpBox) otpBox.classList.remove('hidden');
+              if (statusBox) {
+                statusBox.textContent = res.email_sent
+                  ? 'Sign-in code & magic link sent to ' + res.email + '.'
+                  : 'Verification challenge issued for ' + res.email + '.';
+                statusBox.classList.remove('hidden');
+              }
+            } catch (e) {
+              showErr((e && e.message) ? e.message : 'Failed to send sign-in email.');
+            } finally {
+              emailStartBtn.disabled = false;
+            }
+          });
+        }
+
+        if (emailVerifyBtn) {
+          emailVerifyBtn.addEventListener('click', async function () {
+            clearMsg();
+            var email = String(emailEl ? emailEl.value : '').trim();
+            var code = String(otpCodeEl ? otpCodeEl.value : '').trim();
+            if (!code) { showErr('Enter the 6-digit code from your email.'); return; }
+            emailVerifyBtn.disabled = true;
+            try {
+              await auth.verifyEmail({ email: email, code: code });
+            } catch (e) {
+              showErr((e && e.message) ? e.message : 'Verification failed.');
+            } finally {
+              emailVerifyBtn.disabled = false;
+            }
+          });
+        }
+
+        if (addPasskeyBtn) {
+          addPasskeyBtn.addEventListener('click', async function () {
+            addPasskeyBtn.disabled = true;
+            try {
+              await auth.passkeyAuth({ enroll: true, label: 'Device Passkey' });
+              addPasskeyBtn.textContent = 'Passkey Added ✓';
+              setTimeout(function () { addPasskeyBtn.textContent = '+ Passkey'; }, 2500);
+            } catch (e) {
+              alert((e && e.message) ? e.message : 'Could not enroll passkey');
+            } finally {
+              addPasskeyBtn.disabled = false;
+            }
+          });
+        }
+
+        if (logoutBtn) logoutBtn.addEventListener('click', function () { auth.logout(); });
+
+        // Connected Portals modal wiring
+        var pModal = document.getElementById('tei-portals-modal');
+        var pClose = document.getElementById('tei-portals-close');
+        var pList = document.getElementById('tei-portals-list');
+        var pPresets = document.getElementById('tei-portal-presets');
+        var pForm = document.getElementById('tei-portal-form');
+        var pProv = document.getElementById('tei-portal-provider');
+        var pTarget = document.getElementById('tei-portal-target');
+        var pSecret = document.getElementById('tei-portal-secret');
+        var pScopes = document.getElementById('tei-portal-scopes');
+        var pStatus = document.getElementById('tei-portal-status');
+        var presetCatalog = [];
+
+        function selectPortalPreset(prov) {
+          if (pProv) pProv.value = prov;
+          var item = presetCatalog.find(function (x) { return x.provider === prov; });
+          if (item) {
+            if (pTarget && !pTarget.value.trim()) pTarget.placeholder = item.placeholder_target;
+            if (pScopes && item.default_scopes) pScopes.value = item.default_scopes.join(', ');
+          }
+        }
+
+        async function refreshPortalsModal() {
+          if (!pList) return;
+          pList.innerHTML = '<div class="text-brand-gray">Loading connected portals...</div>';
+          try {
+            var d = await auth.listPortals();
+            presetCatalog = d.catalog || [];
+            if (pPresets && presetCatalog.length) {
+              pPresets.innerHTML = presetCatalog.map(function (c) {
+                return '<button type="button" data-p-preset="' + c.provider + '" class="px-2.5 py-1 rounded border border-brand-border bg-white/[0.03] text-brand-light hover:border-brand-amber/60 font-mono text-[11px] cursor-pointer">' + c.name + '</button>';
+              }).join('');
+              pPresets.querySelectorAll('[data-p-preset]').forEach(function (b) {
+                b.addEventListener('click', function () {
+                  if (pTarget) pTarget.value = '';
+                  selectPortalPreset(b.getAttribute('data-p-preset'));
+                });
+              });
+            }
+            var portals = d.portals || [];
+            if (!portals.length) {
+              pList.innerHTML = '<div class="text-brand-gray py-2">No external portals connected yet. Pick GitHub, Gmail, Dropbox, or a Custom portal above.</div>';
+              return;
+            }
+            pList.innerHTML = portals.map(function (p) {
+              var syncInfo = p.last_sync_digest ? ('synced · sha256:' + String(p.last_sync_digest).slice(0, 12)) : 'connected · ready to sync';
+              return '<div class="p-3 rounded-xl border border-brand-border bg-black/30 flex flex-wrap items-center justify-between gap-2">' +
+                '<div class="min-w-0">' +
+                '<div class="flex items-center gap-2"><span class="text-brand-white font-semibold">' + String(p.display_name).replace(/</g, '&lt;') + '</span><span class="text-brand-cyan text-[10px]">' + String(p.target).replace(/</g, '&lt;') + '</span></div>' +
+                '<div class="text-[10px] text-brand-gray">' + String(p.credential_masked) + ' · ' + (p.scopes || []).join(', ') + ' · ' + syncInfo + '</div>' +
+                '</div>' +
+                '<div class="flex gap-1.5">' +
+                '<button type="button" data-sync-portal="' + p.id + '" class="px-2.5 py-1 rounded border border-brand-cyan/40 text-brand-cyan text-[10px] hover:bg-brand-cyan/10 cursor-pointer">Sync Now</button>' +
+                '<button type="button" data-del-portal="' + p.id + '" class="px-2.5 py-1 rounded border border-red-400/40 text-red-300 text-[10px] hover:bg-red-950/40 cursor-pointer">Disconnect</button>' +
+                '</div>' +
+                '</div>';
+            }).join('');
+            pList.querySelectorAll('[data-sync-portal]').forEach(function (b) {
+              b.addEventListener('click', async function () {
+                if (pStatus) pStatus.textContent = 'Syncing bundle...';
+                var sr = await auth.syncPortal(b.getAttribute('data-sync-portal'));
+                if (pStatus) pStatus.textContent = 'Synced ' + sr.synced_projects + ' project(s), ' + sr.synced_nodes + ' node(s) · ' + sr.bundle_sha256.slice(0, 12);
+                refreshPortalsModal();
+                window.dispatchEvent(new Event('tei-portals-changed'));
+              });
+            });
+            pList.querySelectorAll('[data-del-portal]').forEach(function (b) {
+              b.addEventListener('click', async function () {
+                await auth.deletePortal(b.getAttribute('data-del-portal'));
+                refreshPortalsModal();
+                window.dispatchEvent(new Event('tei-portals-changed'));
+              });
+            });
+          } catch (e) {
+            pList.innerHTML = '<div class="text-red-300">' + (e && e.message ? e.message : 'Failed to load portals') + '</div>';
+          }
+        }
+
+        if (portalsBtn && pModal) {
+          portalsBtn.addEventListener('click', function () {
+            if (pStatus) pStatus.textContent = '';
+            pModal.classList.remove('hidden');
+            pModal.classList.add('flex');
+            refreshPortalsModal();
+          });
+        }
+        if (pClose && pModal) {
+          pClose.addEventListener('click', function () {
+            pModal.classList.add('hidden');
+            pModal.classList.remove('flex');
+          });
+        }
+        if (pProv) pProv.addEventListener('change', function () { selectPortalPreset(pProv.value); });
+        if (pForm) {
+          pForm.addEventListener('submit', async function (ev) {
+            ev.preventDefault();
+            if (pStatus) pStatus.textContent = 'Connecting...';
+            try {
+              var scopes = String(pScopes ? pScopes.value : '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+              await auth.connectPortal({
+                provider: pProv ? pProv.value : 'github',
+                target: pTarget ? pTarget.value.trim() : '',
+                secret: pSecret ? pSecret.value.trim() : '',
+                scopes: scopes,
+              });
+              if (pSecret) pSecret.value = '';
+              if (pStatus) pStatus.textContent = 'Portal connected.';
+              refreshPortalsModal();
+              window.dispatchEvent(new Event('tei-portals-changed'));
+            } catch (e) {
+              if (pStatus) pStatus.textContent = (e && e.message) ? e.message : 'Failed';
+            }
+          });
+        }
+
+        // CLI Keys Modal
+        var modal = document.getElementById('tei-tokens-modal');
+        var closeModal = document.getElementById('tei-tokens-close');
+        var tokensList = document.getElementById('tei-tokens-list');
+        var tokenForm = document.getElementById('tei-token-create-form');
+        var tokenLabel = document.getElementById('tei-token-label');
+        var newTokBox = document.getElementById('tei-token-new-box');
+        var newTokVal = document.getElementById('tei-token-new-val');
+
+        async function refreshTokens() {
+          if (!tokensList) return;
+          tokensList.innerHTML = '<div class="text-brand-gray">Loading keys...</div>';
+          try {
+            var toks = await auth.listTokens();
+            if (!toks.length) {
+              tokensList.innerHTML = '<div class="text-brand-gray py-2">No CLI keys minted yet.</div>';
+              return;
+            }
+            tokensList.innerHTML = toks.map(function (t) {
+              return '<div class="flex items-center justify-between gap-2 p-2.5 rounded border border-brand-border bg-black/30">' +
+                '<div><div class="text-brand-white font-semibold">' + String(t.label).replace(/</g, '&lt;') + '</div>' +
+                '<div class="text-[10px] text-brand-gray">' + String(t.token_prefix) + '…</div></div>' +
+                '<button type="button" data-revoke-tok="' + String(t.id) + '" class="px-2 py-1 rounded border border-red-400/40 text-red-300 text-[10px] hover:bg-red-950/40 cursor-pointer">Revoke</button>' +
+                '</div>';
+            }).join('');
+            tokensList.querySelectorAll('[data-revoke-tok]').forEach(function (b) {
+              b.addEventListener('click', async function () {
+                await auth.revokeToken(b.getAttribute('data-revoke-tok'));
+                refreshTokens();
+              });
+            });
+          } catch (e) {
+            tokensList.innerHTML = '<div class="text-red-300">' + (e && e.message ? e.message : 'Failed to load tokens') + '</div>';
+          }
+        }
+        if (keysBtn && modal) {
+          keysBtn.addEventListener('click', function () {
+            if (newTokBox) newTokBox.classList.add('hidden');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            refreshTokens();
+          });
+        }
+        if (closeModal && modal) {
+          closeModal.addEventListener('click', function () {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+          });
+        }
+        if (tokenForm) {
+          tokenForm.addEventListener('submit', async function (ev) {
+            ev.preventDefault();
+            var label = String(tokenLabel ? tokenLabel.value : '').trim();
+            if (!label) return;
+            try {
+              var created = await auth.createToken(label);
+              if (tokenLabel) tokenLabel.value = '';
+              if (newTokVal && newTokBox) {
+                newTokVal.textContent = created.plaintext_token || '';
+                newTokBox.classList.remove('hidden');
+              }
+              refreshTokens();
+            } catch (e) {
+              if (tokensList) tokensList.innerHTML = '<div class="text-red-300">' + (e && e.message ? e.message : 'Error') + '</div>';
+            }
+          });
+        }
+
+        // Consume magic link (?magic=tei_ml_...) if present, else probe cookie/bearer session
+        (async function initSession() {
+          try {
+            var u = new URL(window.location.href);
+            var magic = u.searchParams.get('magic');
+            if (magic) {
+              u.searchParams.delete('magic');
+              history.replaceState(null, '', u.pathname + (u.search ? u.search : '') + u.hash);
+              await auth.verifyEmail({ magic_token: magic });
+              return;
+            }
+          } catch (e) {
+            showErr((e && e.message) ? e.message : 'Magic link invalid or expired.');
+          }
+          try {
+            var r = await window.fetch(auth.apiBase + '/api/auth/session');
+            var d = await r.json();
+            if (d && d.authenticated && d.user) {
+              auth.setSession(d.user);
+            } else {
+              auth.setSession(null, '');
+            }
+          } catch (_) {
+            auth.setSession(null);
+          }
+        })();
+      })();
+    </script>
   </body>
 </html>

@@ -12,13 +12,14 @@
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, State},
-    http::{HeaderMap, StatusCode},
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header},
+    middleware,
     response::{
         IntoResponse,
         sse::{Event, KeepAlive, Sse},
     },
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use futures::stream::Stream;
 use serde::{Deserialize, Serialize};
@@ -33,9 +34,10 @@ use tei_cost_surface::{
 use tei_ir::Workload;
 use tei_stack::{Stack, StackData};
 use tei_substrate_traits::Substrate;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tracing::info;
 
+mod auth;
 mod calib;
 mod corridor;
 
@@ -70,6 +72,8 @@ struct AppState {
     /// toolchain + skeletons exist (a dev/build host, not the bare web
     /// server). None ⇒ /api/forge reports "no build host".
     forge: Arc<Option<tei_forge::BuildOpts>>,
+    /// Persisted user accounts, sessions, PATs & per-user workspaces.
+    auth: Arc<auth::AuthStore>,
 }
 
 impl AppState {
@@ -651,9 +655,10 @@ async fn get_hub(State(state): State<AppState>) -> Json<serde_json::Value> {
 /// remote provisioning arrive with the teiOS update agent (the runtime that
 /// doesn't exist yet). This is the roster of who has reported, built over
 /// the data that exists.
-async fn get_fleet(State(state): State<AppState>) -> Json<serde_json::Value> {
+async fn get_fleet(State(state): State<AppState>, request: Request) -> Json<serde_json::Value> {
     use std::collections::{BTreeSet, HashMap};
     use tei_forge::ofpga_chipdb::boards as cb;
+    let authed_user = request.extensions().get::<auth::AuthenticatedUser>().cloned();
 
     let forge_names: std::collections::HashSet<&'static str> = tei_forge::TARGETS
         .iter()
@@ -734,11 +739,15 @@ async fn get_fleet(State(state): State<AppState>) -> Json<serde_json::Value> {
     });
 
     let tw = corridor::default_fleet_corridor_twin();
+    let user_nodes = authed_user
+        .as_ref()
+        .map(|au| state.auth.user_claimed_nodes(&au.user.id))
+        .filter(|v| !v.is_empty());
     Json(serde_json::json!({
         "devices": roster.len(),
         "roster": roster,
         "compliance": tw["compliance"],
-        "corridor_twin": tw["corridor_twin"],
+        "corridor_twin": user_nodes.map(serde_json::Value::Array).unwrap_or_else(|| tw["corridor_twin"].clone()),
     }))
 }
 
@@ -1324,6 +1333,111 @@ async fn not_found() -> impl IntoResponse {
     (StatusCode::NOT_FOUND, "not found")
 }
 
+pub(crate) fn build_router(state: AppState) -> Router {
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(|origin: &HeaderValue, _| {
+            let Ok(s) = origin.to_str() else {
+                return false;
+            };
+            s == "https://thermoedge.ai"
+                || s == "https://www.thermoedge.ai"
+                || (s.starts_with("https://") && s.ends_with(".thermoedge.ai"))
+                || s.starts_with("http://localhost:")
+                || s == "http://localhost"
+                || s.starts_with("http://127.0.0.1:")
+                || s == "http://127.0.0.1"
+        }))
+        .allow_credentials(true)
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::ACCEPT,
+            header::COOKIE,
+            HeaderName::from_static("x-upload-id"),
+            HeaderName::from_static("x-chunk-index"),
+            HeaderName::from_static("x-chunk-total"),
+        ]);
+
+    let protected = Router::new()
+        .route("/api/auth/me", get(auth::get_auth_me))
+        .route(
+            "/api/auth/tokens",
+            get(auth::list_tokens).post(auth::create_token),
+        )
+        .route("/api/auth/tokens/{id}", delete(auth::delete_token))
+        .route(
+            "/api/portals",
+            get(auth::list_portals).post(auth::upsert_portal),
+        )
+        .route("/api/portals/{id}", delete(auth::delete_portal))
+        .route("/api/portals/{id}/sync", post(auth::sync_portal))
+        .route(
+            "/api/projects",
+            get(auth::list_projects).post(auth::upsert_project),
+        )
+        .route("/api/projects/{id}", delete(auth::delete_project))
+        .route("/api/stack", get(get_stack))
+        .route("/api/substrates", get(list_substrates))
+        .route("/api/presets", get(list_presets))
+        .route("/api/dispatch", post(post_dispatch))
+        .route(
+            "/api/calibration",
+            get(get_calibration)
+                .post(post_calibration)
+                .delete(delete_calibration),
+        )
+        .route(
+            "/api/calibration/reports",
+            get(get_calibration_reports).post(post_calibration_report),
+        )
+        .route("/api/hub", get(get_hub))
+        .route("/api/nir/price", post(post_nir_price))
+        .route("/api/fleet", get(get_fleet))
+        .route("/api/fleet/claim", post(auth::claim_fleet_node))
+        .route("/api/forge/build", post(post_forge_build))
+        .route("/api/forge/targets", get(get_forge_targets))
+        .route("/api/forge/board", get(get_forge_board))
+        .route("/api/forge/board-list", get(get_forge_board_list))
+        .route("/api/forge/artifact", get(get_forge_artifact))
+        .route("/api/dispatch/stream", post(post_dispatch_stream))
+        .route("/api/execute", post(post_execute))
+        .route("/api/cloud/run", post(post_cloud_run))
+        .route("/api/cloud/corridor-run", post(corridor::post_cloud_corridor_run))
+        .route("/api/invariance/qualify", post(corridor::post_invariance_qualify))
+        .route("/api/ai/estimate", post(corridor::post_ai_estimate))
+        .route("/api/cloud/fpga-estimate", post(post_cloud_fpga_estimate))
+        .route("/api/field-gpu-pack", post(post_field_gpu_pack))
+        .route("/api/field-gpu-shaders", get(get_field_gpu_shaders))
+        .route("/api/import/onnx", post(post_import_onnx))
+        .route("/api/import/onnx/chunk", post(post_import_onnx_chunk))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_auth,
+        ));
+
+    Router::new()
+        .route("/health", get(health))
+        .route("/api/auth/session", get(auth::get_auth_session))
+        .route("/api/auth/passkey/start", post(auth::post_passkey_start))
+        .route("/api/auth/passkey/finish", post(auth::post_passkey_finish))
+        .route("/api/auth/email/start", post(auth::post_email_start))
+        .route("/api/auth/email/verify", post(auth::post_email_verify))
+        .route("/api/auth/logout", post(auth::post_logout))
+        .merge(protected)
+        // ONNX models can be hundreds of MB — lift the default 2 MB body limit.
+        .layer(DefaultBodyLimit::max(512 * 1024 * 1024))
+        .fallback(not_found)
+        .layer(cors)
+        .with_state(state)
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -1378,6 +1492,13 @@ async fn main() -> anyhow::Result<()> {
             .unwrap_or_else(|_| "calibration-reports.jsonl".to_string()),
     );
 
+    let accounts_path = std::path::PathBuf::from(
+        std::env::var("ACCOUNTS_STORE_PATH")
+            .unwrap_or_else(|_| "accounts-store.json".to_string()),
+    );
+    let auth = Arc::new(auth::AuthStore::load_or_new(accounts_path.clone()));
+    info!("accounts store ready at {}", accounts_path.display());
+
     // Forge build host: enabled only where a cargo toolchain AND the
     // skeleton tree are present. FORGE_WORKSPACE_ROOT overrides discovery.
     let forge = {
@@ -1412,53 +1533,10 @@ async fn main() -> anyhow::Result<()> {
         reports_path: Arc::new(reports_path),
         reports_lock: Arc::new(Mutex::new(())),
         forge: Arc::new(forge),
+        auth,
     };
 
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
-
-    let app = Router::new()
-        .route("/health", get(health))
-        .route("/api/stack", get(get_stack))
-        .route("/api/substrates", get(list_substrates))
-        .route("/api/presets", get(list_presets))
-        .route("/api/dispatch", post(post_dispatch))
-        .route(
-            "/api/calibration",
-            get(get_calibration)
-                .post(post_calibration)
-                .delete(delete_calibration),
-        )
-        .route(
-            "/api/calibration/reports",
-            get(get_calibration_reports).post(post_calibration_report),
-        )
-        .route("/api/hub", get(get_hub))
-        .route("/api/nir/price", post(post_nir_price))
-        .route("/api/fleet", get(get_fleet))
-        .route("/api/forge/build", post(post_forge_build))
-        .route("/api/forge/targets", get(get_forge_targets))
-        .route("/api/forge/board", get(get_forge_board))
-        .route("/api/forge/board-list", get(get_forge_board_list))
-        .route("/api/forge/artifact", get(get_forge_artifact))
-        .route("/api/dispatch/stream", post(post_dispatch_stream))
-        .route("/api/execute", post(post_execute))
-        .route("/api/cloud/run", post(post_cloud_run))
-        .route("/api/cloud/corridor-run", post(corridor::post_cloud_corridor_run))
-        .route("/api/invariance/qualify", post(corridor::post_invariance_qualify))
-        .route("/api/ai/estimate", post(corridor::post_ai_estimate))
-        .route("/api/cloud/fpga-estimate", post(post_cloud_fpga_estimate))
-        .route("/api/field-gpu-pack", post(post_field_gpu_pack))
-        .route("/api/field-gpu-shaders", get(get_field_gpu_shaders))
-        .route("/api/import/onnx", post(post_import_onnx))
-        .route("/api/import/onnx/chunk", post(post_import_onnx_chunk))
-        // ONNX models can be hundreds of MB — lift the default 2 MB body limit.
-        .layer(DefaultBodyLimit::max(512 * 1024 * 1024))
-        .fallback(not_found)
-        .layer(cors)
-        .with_state(state);
+    let app = build_router(state);
 
     let port: u16 = std::env::var("PORT")
         .ok()

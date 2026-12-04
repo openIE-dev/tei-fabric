@@ -886,8 +886,16 @@ $('run-local-btn').addEventListener('click', runLocal);
 
 $('run-btn').addEventListener('click', run);
 window.addEventListener('DOMContentLoaded', () => {
-  renderPicker(); renderFields(); resizeCanvas(); refreshCalBadge();
-  fetch(`${API_BASE}/health`).then(r => r.ok && run()).catch(() => {});
+  renderPicker(); renderFields(); resizeCanvas();
+  const boot = () => {
+    refreshCalBadge();
+    fetch(`${API_BASE}/health`).then(r => r.ok && run()).catch(() => {});
+  };
+  if (window.__teiAuth && window.__teiAuth.whenAuthenticated) {
+    window.__teiAuth.whenAuthenticated(boot);
+  } else {
+    boot();
+  }
 });
 </script>
 
