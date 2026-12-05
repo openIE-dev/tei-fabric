@@ -266,6 +266,19 @@ for (const vp of VIEWPORTS) {
     { timeout: 10000 }
   );
 
+  // Verify ?ws=code&code= WaveLab handoff hydration
+  const handoffUrl = `${BASE}/studio/?ws=code&code=${encodeURIComponent('// custom wavelab demod check\npub const TEST_OK: u32 = 915;\n')}${API_URL ? `&api=${encodeURIComponent(API_URL)}` : ''}`;
+  await page.goto(handoffUrl, { waitUntil: 'networkidle', timeout: 30000 });
+  await page.waitForFunction(
+    () => (window.__teiAppSource && window.__teiAppSource().includes('TEST_OK: u32 = 915')),
+    { timeout: 15000 }
+  );
+  await page.goto(studioTarget, { waitUntil: 'networkidle', timeout: 30000 });
+  await page.waitForFunction(
+    () => window.__teiAuth?.authenticated === true && !document.getElementById('tei-authed-main')?.classList.contains('hidden'),
+    { timeout: 15000 }
+  );
+
   // DATA dataset replay + p_eq <= 1.05 solar gate
   await page.click('[data-ws="data"]');
   await page.selectOption('#data-sample-preset', 'flood_radar');

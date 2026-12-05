@@ -1151,7 +1151,7 @@ function wsShow(name) {
     document.getElementById('ws-' + w)?.classList.toggle('hidden', w !== name);
     document.querySelector(`#rail [data-ws="${w}"]`)?.classList.toggle('active', w === name);
   }
-  if (history.replaceState) history.replaceState(null, '', '#' + name);
+  if (history.replaceState) history.replaceState(null, '', location.search + '#' + name);
   if (name === 'console') { resize(); }
   if (name === 'hub') hubLoad();
   if (name === 'fleet') fleetLoad();
@@ -2541,7 +2541,17 @@ async fn main(mut tei: app::Tei) {
 const TEMPLATE = TEMPLATES.hash_race;
 const KEY = 'thermo-app-src-v0';
 const saved = localStorage.getItem(KEY);
-const startDoc = saved ?? TEMPLATE;
+const codeSp = new URLSearchParams(window.location.search);
+const urlCode = codeSp.get('code');
+const urlTpl = codeSp.get('template');
+let startDoc = saved ?? TEMPLATE;
+if (urlCode && urlCode.length > 0 && urlCode.length <= 32768) {
+  startDoc = urlCode;
+} else if (urlTpl && TEMPLATES[urlTpl]) {
+  startDoc = TEMPLATES[urlTpl];
+  const tplSel = document.getElementById('code-template-select');
+  if (tplSel) tplSel.value = urlTpl;
+}
 
 const view = new EditorView({
   parent: document.getElementById('code-editor'),

@@ -1031,9 +1031,10 @@ const {
               var a = document.createElement('div');
               a.className = 'rounded-lg border border-brand-cyan/30 bg-white/[0.03] p-3 space-y-1.5';
               var txt = String(d.answer_markdown || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+              var pqcInfo = r.pqc_sig_prefix_hex ? (' · ' + String(r.pqc_algorithm || 'ML-DSA-65').split(' ')[0] + ':' + String(r.pqc_sig_prefix_hex).slice(0, 12)) : '';
               a.innerHTML = '<div class="text-brand-light whitespace-pre-wrap">' + txt + '</div>' +
                 '<div class="pt-1.5 border-t border-brand-border font-mono text-[9.5px] text-brand-amber">' +
-                String(r.selected_mode || '') + ' · ' + Number(r.joule_savings_pct || 0).toFixed(1) + '% J saved · sha256:' + String(r.receipt_sha256 || '').slice(0, 10) +
+                String(r.selected_mode || '') + ' · ' + Number(r.joule_savings_pct || 0).toFixed(1) + '% J saved · sha256:' + String(r.receipt_sha256 || '').slice(0, 10) + pqcInfo +
                 '</div>';
               msgs.appendChild(a);
               msgs.scrollTop = msgs.scrollHeight;
