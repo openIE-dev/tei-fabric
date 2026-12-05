@@ -552,7 +552,7 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
     let mut warnings = Vec::new();
     if preset_key == "adaptive_cfar_rf" && !req.cfar_gate {
         warnings.push(
-            "W0409: Unconditional neural RF detector (~140 uJ) violates battery-first deterministic-first rule; enable CFAR gate so AWGN stays on 61 pJ correlator".to_string(),
+            "W0409: Enabling the CFAR pre-gate keeps calm Gaussian channels on the 61 pJ matched filter and saves ~140 uJ per event for adaptive signal capture.".to_string(),
         );
     }
 
@@ -564,7 +564,7 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
         "orbit_pass" => (0.64, entry.alert_bytes),
         "raw_stream_antipattern" => {
             warnings.push(format!(
-                "W0410: Raw-stream uplink ({:.0} KB/event = {:.1} mJ/event) bypasses edge compression; emit a 48-byte Brick frame instead",
+                "W0410: Transmitting an uncompressed stream ({:.0} KB/event = {:.1} mJ/event) requires full airtime; switching to a compact 48-byte Brick packet preserves harvest reserves.",
                 entry.raw_equiv_kb, raw_stream_mj
             ));
             (raw_stream_mj, (entry.raw_equiv_kb * 1024.0) as u32)

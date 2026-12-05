@@ -1352,6 +1352,113 @@ async fn not_found() -> impl IntoResponse {
     (StatusCode::NOT_FOUND, "not found")
 }
 
+#[derive(Default)]
+struct RateLimitState {
+    buckets: Mutex<HashMap<String, Vec<Instant>>>,
+}
+
+fn extract_client_key(headers: &HeaderMap) -> String {
+    if let Some(cf) = headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()) {
+        let t = cf.trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+        if let Some(first) = xff.split(',').next().map(str::trim).filter(|s| !s.is_empty()) {
+            return first.to_string();
+        }
+    }
+    "direct".to_string()
+}
+
+async fn rate_limit_middleware(
+    State(rl): State<Arc<RateLimitState>>,
+    req: Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    let path = req.uri().path().to_string();
+    let (limit, scope) = if path == "/api/auth/email/start" {
+        (45usize, "email-start")
+    } else if path.starts_with("/api/auth/") {
+        (240usize, "auth")
+    } else if path.starts_with("/api/agent/") {
+        (240usize, "agent")
+    } else {
+        (0usize, "")
+    };
+
+    if limit > 0 {
+        let client = extract_client_key(req.headers());
+        let key = format!("{scope}:{client}");
+        let now = Instant::now();
+        let cutoff = now - Duration::from_secs(60);
+        let mut buckets = rl.buckets.lock().unwrap();
+        if buckets.len() > 8192 {
+            buckets.retain(|_, hits| hits.last().map(|t| *t > cutoff).unwrap_or(false));
+        }
+        let hits = buckets.entry(key).or_default();
+        hits.retain(|t| *t > cutoff);
+        if hits.len() >= limit {
+            let body = serde_json::json!({
+                "ok": false,
+                "error": "rate_limited",
+                "message": "Too many requests in a short window; please retry shortly."
+            });
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                [
+                    (header::RETRY_AFTER, HeaderValue::from_static("30")),
+                    (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
+                ],
+                body.to_string(),
+            )
+                .into_response();
+        }
+        hits.push(now);
+    }
+
+    next.run(req).await
+}
+
+async fn security_headers_middleware(
+    req: Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    let path = req.uri().path().to_string();
+    let mut resp = next.run(req).await;
+    let h = resp.headers_mut();
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    h.insert(
+        HeaderName::from_static("permissions-policy"),
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=()"),
+    );
+    h.insert(
+        HeaderName::from_static("cross-origin-opener-policy"),
+        HeaderValue::from_static("same-origin"),
+    );
+    h.insert(
+        header::STRICT_TRANSPORT_SECURITY,
+        HeaderValue::from_static("max-age=63072000; includeSubDomains; preload"),
+    );
+    if path.starts_with("/api/")
+        && path != "/api/models/catalog"
+        && path != "/api/agent/models"
+        && path != "/api/agent/v1/models"
+    {
+        h.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store, max-age=0"),
+        );
+    }
+    resp
+}
+
 pub(crate) fn build_router(state: AppState) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::predicate(|origin: &HeaderValue, _| {
@@ -1383,6 +1490,16 @@ pub(crate) fn build_router(state: AppState) -> Router {
             HeaderName::from_static("x-chunk-index"),
             HeaderName::from_static("x-chunk-total"),
         ]);
+
+    let onnx_routes = Router::new()
+        .route("/api/import/onnx", post(post_import_onnx))
+        .route("/api/import/onnx/chunk", post(post_import_onnx_chunk))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_auth,
+        ))
+        // ONNX models can be hundreds of MB — scope the 512 MiB cap strictly here.
+        .layer(DefaultBodyLimit::max(512 * 1024 * 1024));
 
     let protected = Router::new()
         .route("/api/auth/me", get(auth::get_auth_me))
@@ -1434,15 +1551,17 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/api/cloud/fpga-estimate", post(post_cloud_fpga_estimate))
         .route("/api/field-gpu-pack", post(post_field_gpu_pack))
         .route("/api/field-gpu-shaders", get(get_field_gpu_shaders))
-        .route("/api/import/onnx", post(post_import_onnx))
-        .route("/api/import/onnx/chunk", post(post_import_onnx_chunk))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,
-        ));
+        ))
+        .layer(DefaultBodyLimit::max(2 * 1024 * 1024));
+
+    let rl_state = Arc::new(RateLimitState::default());
 
     Router::new()
         .route("/health", get(health))
+        .route("/api/security/posture", get(auth::get_security_posture))
         .route("/api/models/catalog", get(corridor::get_models_catalog))
         .route("/api/agent/models", get(agent::get_agent_models))
         .route("/api/agent/v1/models", get(agent::get_agent_models))
@@ -1455,10 +1574,12 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/api/auth/email/start", post(auth::post_email_start))
         .route("/api/auth/email/verify", post(auth::post_email_verify))
         .route("/api/auth/logout", post(auth::post_logout))
+        .layer(DefaultBodyLimit::max(256 * 1024))
         .merge(protected)
-        // ONNX models can be hundreds of MB — lift the default 2 MB body limit.
-        .layer(DefaultBodyLimit::max(512 * 1024 * 1024))
+        .merge(onnx_routes)
         .fallback(not_found)
+        .layer(middleware::from_fn_with_state(rl_state, rate_limit_middleware))
+        .layer(middleware::from_fn(security_headers_middleware))
         .layer(cors)
         .with_state(state)
 }

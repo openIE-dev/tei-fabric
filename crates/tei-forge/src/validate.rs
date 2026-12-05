@@ -63,12 +63,28 @@ pub const DENYLIST: &[(&str, &str)] = &[
         "\\u{",
         "unicode path-escape that could defeat this token scan",
     ),
+    (
+        "core::ptr",
+        "raw pointer primitives are outside the safe app surface",
+    ),
+    (
+        "#[export_name",
+        "custom linker symbols escape the verified runtime",
+    ),
+    (
+        "#[link_section",
+        "custom binary sections escape the verified runtime",
+    ),
+    (
+        "#[global_allocator",
+        "fixed-memory skeletons forbid allocator overrides",
+    ),
     ("build_rs", "no user build scripts; deps are fixed"),
 ];
 
-/// Strip string literals (\" … \" and raw r\"…\") and `//` comments so the
-/// denylist scans only live code. Block comments are left in place
-/// (rare in app bodies) and would only cause a conservative reject.
+/// Strip string literals (\" … \" and raw r#\"…\"#), `//` line comments, and
+/// `/* … */` block comments so the denylist scans only live Rust tokens,
+/// then normalize whitespace around `!` and `::` so `include !` cannot bypass.
 fn strip_strings_and_line_comments(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let b = src.as_bytes();
@@ -76,13 +92,59 @@ fn strip_strings_and_line_comments(src: &str) -> String {
     while i < b.len() {
         // line comment
         if b[i] == b'/' && i + 1 < b.len() && b[i + 1] == b'/' {
+            out.push(' ');
             while i < b.len() && b[i] != b'\n' {
                 i += 1;
             }
             continue;
         }
-        // char or string literal — skip its contents (keep delimiters as
-        // spaces so token boundaries survive)
+        // block comment (supports nesting)
+        if b[i] == b'/' && i + 1 < b.len() && b[i + 1] == b'*' {
+            out.push(' ');
+            i += 2;
+            let mut depth = 1usize;
+            while i + 1 < b.len() && depth > 0 {
+                if b[i] == b'/' && b[i + 1] == b'*' {
+                    depth += 1;
+                    i += 2;
+                } else if b[i] == b'*' && b[i + 1] == b'/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        // raw string literal: r"..." or r#"..."#
+        if b[i] == b'r' {
+            let mut j = i + 1;
+            let mut hashes = 0usize;
+            while j < b.len() && b[j] == b'#' {
+                hashes += 1;
+                j += 1;
+            }
+            if j < b.len() && b[j] == b'"' && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) {
+                out.push(' ');
+                i = j + 1;
+                while i < b.len() {
+                    if b[i] == b'"' {
+                        let mut h = 0usize;
+                        while h < hashes && i + 1 + h < b.len() && b[i + 1 + h] == b'#' {
+                            h += 1;
+                        }
+                        if h == hashes {
+                            i += 1 + hashes;
+                            break;
+                        }
+                    }
+                    i += 1;
+                }
+                out.push(' ');
+                continue;
+            }
+        }
+        // regular string literal — skip its contents
         if b[i] == b'"' {
             out.push(' ');
             i += 1;
@@ -92,18 +154,32 @@ fn strip_strings_and_line_comments(src: &str) -> String {
                     continue;
                 }
                 if b[i] == b'"' {
+                    i += 1;
                     break;
                 }
                 i += 1;
             }
             out.push(' ');
-            i += 1;
             continue;
         }
         out.push(b[i] as char);
         i += 1;
     }
-    out
+
+    // Collapse whitespace before `!` and around `::` so `include ! (...)` / `core :: arch` match
+    let mut normalized = String::with_capacity(out.len());
+    for ch in out.chars() {
+        if ch == '!' && normalized.ends_with(char::is_whitespace) {
+            while normalized.ends_with(char::is_whitespace) {
+                normalized.pop();
+            }
+        }
+        normalized.push(ch);
+    }
+    while normalized.contains(" ::") || normalized.contains(":: ") {
+        normalized = normalized.replace(" ::", "::").replace(":: ", "::");
+    }
+    normalized
 }
 
 /// Validate a user `app.rs` body. `Ok(())` means it's safe to splice and
@@ -165,10 +241,19 @@ mod tests {
             "let x: ::std::vec::Vec<u8> = ::std::vec::Vec::new();",
             "#[no_mangle] fn x() {}",
             "#[unsafe(link_section=\".x\")] static X: u8 = 0;",
+            "include ! (\"/etc/passwd\");",
+            "core :: arch :: asm!(\"nop\");",
+            "/* safe */ #[export_name = \"evil\"] fn x() {}",
         ];
         for c in cases {
             assert!(validate(c).is_err(), "should reject: {c}");
         }
+    }
+
+    #[test]
+    fn raw_strings_and_block_comments_are_handled_safely() {
+        assert!(validate("/* safe comment with include! inside */ let x = 1;").is_ok());
+        assert!(validate("let s = r#\"unsafe raw literal\"#; let x = 1;").is_ok());
     }
 
     #[test]

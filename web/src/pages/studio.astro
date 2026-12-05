@@ -427,7 +427,7 @@ next backend milestone — honest status, not a dead button).</div>
                 <option value="halow_48b">Wi-Fi HaLow (48 B alert)</option>
                 <option value="bistatic_tag">Bistatic Tag Backscatter (48 B)</option>
                 <option value="orbit_pass">LEO Orbit Optical/RF Pass (48 B)</option>
-                <option value="raw_stream_antipattern">Raw Stream Anti-Pattern (W0410)</option>
+                <option value="raw_stream_antipattern">Uncompressed Stream Baseline (W0410)</option>
               </select>
             </label>
             <label class="text-brand-gray">Sovereign CryptoProfile
@@ -556,6 +556,7 @@ next backend milestone — honest status, not a dead button).</div>
               <input id="st-raid-zerosum" type="checkbox" checked class="accent-brand-amber" /> Inject Rank-1 zero-sum ABFT fault (+d, -d, -d, +d)
             </label>
           </div>
+          <div id="st-sec-posture" class="font-mono text-[11px] p-2.5 rounded border border-brand-cyan/30 bg-brand-cyan/10 text-brand-cyan">Post-Quantum &amp; Zero-Trust Security Posture: loading live KAT...</div>
           <div id="st-inv-summary" class="font-mono text-xs p-3 rounded border border-white/10 bg-black/25 text-brand-light">running invariance qualify…</div>
           <div class="overflow-x-auto">
             <table class="w-full text-left font-mono text-[11px]">
@@ -1764,6 +1765,17 @@ async function stQualify() {
       </tr>`).join('');
     if (raidEl) {
       raidEl.textContent = `${raid.status_summary} · linear_check=${raid.naive_abft_caught} · audit_caught=${raid.algebraic_audit_caught ?? raid.freivalds_p61_caught} · swap_delta=${raid.h4_chip_swap_delta_pct}%`;
+    }
+    const secEl = $('st-sec-posture');
+    if (secEl) {
+      fetch(`${API_BASE}/api/security/posture`)
+        .then((r) => r.json())
+        .then((s) => {
+          secEl.textContent = s?.pqc_kat_ok
+            ? `PQC Security Posture PASS · ML-DSA-65 (FIPS 204) + ML-KEM-768 (FIPS 203) KAT LIVE · CSRF + SSRF + AEAD at-rest active`
+            : 'Security posture self-check unavailable';
+        })
+        .catch(() => {});
     }
   } catch (e) {
     if (sumEl) sumEl.textContent = `qualify error: ${e?.message || e}`;

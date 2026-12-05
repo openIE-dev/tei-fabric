@@ -21,6 +21,7 @@ const AMBIENT_RF_MYTH_RE =
   /harvesting the noise floor|unregulated frequencies|unused bands|rf energy harvesting|aem30940|350\s*f supercap/i;
 const SECRET_SAUCE_RE =
   /\b(dhebh|dicg|ucb\s*n64|stage-0\s*gate|mol_0[1-8]|scholar\.askdavidc|block64|0\.461\s*bpw|exactbutterfly\w*|pythagorean|227\.6|kulisch|liquid\s+mill|liquid\s+silicon|waios|teios|tei-fabric|tei\s+studio|sel4|microkit|44\s+protection\s+domains|slsarena|wa2ism|\blcc\b|freivalds|hybnet|periodic\s+stack|258\s+primitives|gdsfactory|thrml|crosssim|debenedictis|uniwireless|aether-t|particle\s+tachyon|tachyon|arduino|portenta|openmv|nicla|adafruit|qualcomm|starlink|viasat|hubble\s+network|wiliot|myriota|ast\s+spacemobile|multitech|fdot|ncdot|gdot|scdot|srta|gadc|diu\s+gambit|sbir|suntrax|i-street|cactus\s+compute|liquid\s+ai|\blfm\b|prismml|bonsai|gemma\s*4|prompt\s+api|thinking\s+labs|inkling|ollama|vllm)\b/i;
+const NEGATIVE_POSTURING_RE = /\b(anti-pattern|antipattern|brittle|bloated|cloud\s+ransom|toy\s+lab|us\s+vs\.?\s+them|lock-in)\b/i;
 
 const GATED_URLS = CLOUD_URL
   ? [`${BASE}/`, `${BASE}/studio/${API_QS}`, `${BASE}/run/${API_QS}`, `${CLOUD_URL}/`]
@@ -70,6 +71,8 @@ for (const vp of VIEWPORTS) {
     if (m) issues.push(`[${cur}] ambient RF myth match: ${m[0]}`);
     const sec = res.text.match(SECRET_SAUCE_RE);
     if (sec) issues.push(`[${cur}] secret-sauce/internal/brand leak found: ${sec[0]}`);
+    const neg = res.text.match(NEGATIVE_POSTURING_RE);
+    if (neg) issues.push(`[${cur}] negative/posturing phrase found: ${neg[0]}`);
   }
   if (vp.name === 'desktop') {
     cur = `theme-toggle ${TARGET_URLS[0]}`;
@@ -93,9 +96,22 @@ for (const vp of VIEWPORTS) {
   await ctx.close();
 }
 
-// 2. Verify public /api/models/catalog + unauthenticated backend rejects /api/fleet and /api/portals with 401
+// 2. Verify public /api/models/catalog + /api/security/posture + security headers + unauthenticated backend rejects /api/fleet and /api/portals with 401
 {
   const reqCtx = await browser.newContext();
+  const secResp = await reqCtx.request.get(`${API_ORIGIN}/api/security/posture`);
+  if (secResp.status() !== 200) {
+    issues.push(`[backend-security] expected GET ${API_ORIGIN}/api/security/posture -> 200, got ${secResp.status()}`);
+  } else {
+    const hdrs = secResp.headers();
+    if (!(hdrs['x-content-type-options'] || '').includes('nosniff') || !(hdrs['x-frame-options'] || '').includes('DENY')) {
+      issues.push(`[backend-security] missing security headers on /api/security/posture: ${JSON.stringify(hdrs)}`);
+    }
+    const sJson = await secResp.json();
+    if (!sJson?.pqc_kat_ok || !sJson?.mldsa65_ok || !sJson?.mlkem768_ok) {
+      issues.push(`[backend-security] expected pqc_kat_ok=true, got ${JSON.stringify(sJson)}`);
+    }
+  }
   const catResp = await reqCtx.request.get(`${API_ORIGIN}/api/models/catalog`);
   if (catResp.status() !== 200) {
     issues.push(`[backend-public] expected GET ${API_ORIGIN}/api/models/catalog -> 200, got ${catResp.status()}`);
@@ -328,7 +344,36 @@ for (const vp of VIEWPORTS) {
     () => (document.getElementById('tei-token-new-val')?.textContent || '').startsWith('tei_pat_'),
     { timeout: 10000 }
   );
+  const patVal = (await page.textContent('#tei-token-new-val') || '').trim();
   await page.click('#tei-tokens-close');
+
+  // Verify live Cookie CSRF block (403) + SSRF private-IP block (400) using a separate request context
+  {
+    const cookies = await ctx.cookies();
+    const sessCookie = cookies.find((c) => c.name === 'tei_session');
+    const secReqCtx = await browser.newContext();
+    if (sessCookie) {
+      const csrfResp = await secReqCtx.request.post(`${API_ORIGIN}/api/portals`, {
+        headers: {
+          Cookie: `tei_session=${sessCookie.value}`,
+          Origin: 'https://evil.example',
+          'Sec-Fetch-Site': 'cross-site',
+        },
+        data: { provider: 'github', target: 'a/b' },
+      });
+      if (csrfResp.status() !== 403) {
+        issues.push(`[${cur}] expected cross-site cookie CSRF check -> 403, got ${csrfResp.status()}`);
+      }
+    }
+    const ssrfResp = await secReqCtx.request.post(`${API_ORIGIN}/api/portals`, {
+      headers: { Authorization: `Bearer ${patVal}` },
+      data: { provider: 'custom', target: 'https://169.254.169.254/latest/meta-data' },
+    });
+    if (ssrfResp.status() !== 400) {
+      issues.push(`[${cur}] expected SSRF private-IP target -> 400, got ${ssrfResp.status()}`);
+    }
+    await secReqCtx.close();
+  }
 
   // Studio header Agent drawer button opens #tei-agent-drawer cleanly
   await page.click('#tei-nav-agent-btn');
