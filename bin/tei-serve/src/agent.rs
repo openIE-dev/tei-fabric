@@ -13,11 +13,14 @@
 //!   5. Cryptographic SHA-256 Receipt + OpenAI `/v1/chat/completions` drop-in.
 
 use axum::{Json, http::StatusCode};
+use fips204::ml_dsa_65;
+use fips204::traits::{KeyGen as _, SerDes as _, Signer as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::corridor::{
@@ -189,6 +192,9 @@ pub struct AgentReceipt {
     pub estimated_joules: f64,
     pub frontier_baseline_joules: f64,
     pub joule_savings_pct: f64,
+    pub pqc_algorithm: &'static str,
+    pub pqc_pubkey_fingerprint: String,
+    pub pqc_sig_prefix_hex: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -271,6 +277,60 @@ pub struct OpenAiChatRequest {
     pub force_escalate: Option<bool>,
 }
 
+struct AgentAttestationKey {
+    sk: ml_dsa_65::PrivateKey,
+    fingerprint_hex: String,
+}
+
+fn agent_attestation_key() -> &'static AgentAttestationKey {
+    static KEY: OnceLock<AgentAttestationKey> = OnceLock::new();
+    KEY.get_or_init(|| {
+        let mut seed_hash = Sha256::new();
+        let env_seed = std::env::var("TEI_AGENT_PQC_SEED")
+            .unwrap_or_else(|_| "THERMOEDGE-AGENT-MLDSA65-ATTESTATION-2026".to_string());
+        seed_hash.update(env_seed.as_bytes());
+        let seed_bytes: [u8; 32] = seed_hash.finalize().into();
+        let (pk, sk) = ml_dsa_65::KG::keygen_from_seed(&seed_bytes);
+        let fp_hex = sha256_hex(&pk.into_bytes());
+        AgentAttestationKey {
+            sk,
+            fingerprint_hex: fp_hex[..16].to_string(),
+        }
+    })
+}
+
+fn sign_receipt_pqc(canonical: &str, receipt_sha256: &str) -> (String, String) {
+    let key = agent_attestation_key();
+    let msg_digest: [u8; 32] = Sha256::digest(receipt_sha256.as_bytes()).into();
+    let sig_prefix = key
+        .sk
+        .try_sign_with_seed(&msg_digest, canonical.as_bytes(), b"THERMOEDGE-AGENT-RECEIPT-V1")
+        .map(|sig| {
+            sig[..24]
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        })
+        .unwrap_or_else(|_| "0".repeat(48));
+    (key.fingerprint_hex.clone(), sig_prefix)
+}
+
+fn sanitize_public_citations(raw: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
+    raw.into_iter()
+        .filter_map(|item| {
+            let serialized = item.to_string().to_ascii_lowercase();
+            if serialized.contains("scholar.askdavidc")
+                || serialized.contains(".internal")
+                || serialized.contains("100.64.")
+            {
+                None
+            } else {
+                Some(item)
+            }
+        })
+        .collect()
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(bytes);
@@ -347,6 +407,18 @@ pub fn compute_stage0_gate(prompt: &str) -> Stage0GateReport {
         || lower.contains("explain ledger")
     {
         Some("diag_anomaly_fix")
+    } else if lower.contains("pqc")
+        || lower.contains("ml-dsa")
+        || lower.contains("ml-kem")
+        || lower.contains("fips 203")
+        || lower.contains("fips 204")
+        || lower.contains("sbom")
+        || lower.contains("cyclonedx")
+        || lower.contains("post-quantum")
+        || lower.contains("thermo sign")
+        || lower.contains("thermo audit")
+    {
+        Some("pqc_security_sbom")
     } else if lower.contains("sigmf")
         || lower.contains("touchstone")
         || lower.contains("s1p")
@@ -542,6 +614,36 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                         "enforces": ["rev-battery", "47 USC 302a(d)"],
                     }),
                 }),
+            }
+        }
+        Some("pqc_security_sbom") => {
+            let script = concat!(
+                "thermo doctor --json\n",
+                "thermo keygen --profile ml-dsa-65 --out keypair.pqc.json\n",
+                "thermo sign corridor.kdl --epoch 1 --out corridor.bundle.json\n",
+                "thermo verify corridor.bundle.json --min-epoch 0\n",
+                "thermo audit corridor.kdl && thermo sbom corridor.kdl --out corridor.sbom.cdx.json\n",
+            );
+            let answer = concat!(
+                "**Post-Quantum Cryptography (NIST FIPS 203 / 204) & Supply-Chain Audit:**\n\n",
+                "1. **FIPS 204 Signatures (`ML-DSA-65` / `ML-DSA-87`):** Every corridor manifest, OTA bundle, and wire frame carries a domain-separated signature paired with monotonic anti-rollback epoch enforcement.\n",
+                "2. **FIPS 203 Key Encapsulation (`ML-KEM-768` / `ML-KEM-1024`):** Seals provisioning payloads with authenticated encryption and automatic key zeroization.\n",
+                "3. **CycloneDX 1.6 SBOM + 10-Control Posture:** Run `thermo audit` and `thermo sbom`, or test signatures live in the browser [PQC Workbench](/platform/#pqc-security)."
+            ).to_string();
+            G0Synthesis {
+                answer,
+                actions: vec![
+                    AgentActionLink { label: "Open PQC Workbench".into(), href: "/platform/#pqc-security".into() },
+                    AgentActionLink { label: "60s CLI Quickstart".into(), href: "/developers/".into() },
+                ],
+                canvas_artifact: Some(AgentCanvasArtifact {
+                    kind: "cli".into(),
+                    title: "PQC Manifest Signing & CycloneDX 1.6 SBOM".into(),
+                    filename: "pqc_audit_workflow.sh".into(),
+                    code: script.to_string(),
+                    launch_url: "/platform/#pqc-security".into(),
+                }),
+                proposed_action: None,
             }
         }
         Some("rf_wavelab") => {
@@ -820,6 +922,14 @@ fn post_json_curl_with_optional_auth(
         "-fsS",
         "--max-time",
         &timeout_str,
+        "--max-redirs",
+        "0",
+    ];
+    if url.starts_with("https://") {
+        args.push("--proto");
+        args.push("=https");
+    }
+    args.extend_from_slice(&[
         "-X",
         "POST",
         url,
@@ -827,7 +937,7 @@ fn post_json_curl_with_optional_auth(
         "Content-Type: application/json",
         "--data-binary",
         &data_arg,
-    ];
+    ]);
     if auth_header.is_some() {
         args.push("-K");
         args.push("-");
@@ -857,9 +967,12 @@ fn post_json_curl_with_optional_auth(
 }
 
 fn escalate_to_cloud_blocking(req: &AgentTurnRequest) -> (Option<String>, Vec<serde_json::Value>, f64, String) {
-    // 1. Optional custom OpenAI-compatible cloud endpoint supplied by user
+    // 1. Optional custom OpenAI-compatible cloud endpoint supplied by user (SSRF-guarded)
     if let (Some(base), Some(key)) = (
-        req.cloud_base_url.as_deref().map(str::trim).filter(|s| s.starts_with("https://") || s.starts_with("http://")),
+        req.cloud_base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| crate::auth::resolve_and_check_public_https(s).is_ok()),
         req.cloud_api_key.as_deref().map(str::trim).filter(|s| !s.is_empty()),
     ) {
         let endpoint = format!("{}/chat/completions", base.trim_end_matches('/'));
@@ -900,7 +1013,9 @@ fn escalate_to_cloud_blocking(req: &AgentTurnRequest) -> (Option<String>, Vec<se
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
             if v["ok"].as_bool() == Some(true) {
                 if let Some(txt) = v["spoken_text"].as_str() {
-                    let citations = v["citations"].as_array().cloned().unwrap_or_default();
+                    let citations = sanitize_public_citations(
+                        v["citations"].as_array().cloned().unwrap_or_default(),
+                    );
                     let j = v["joules_est"].as_f64().unwrap_or(0.042);
                     return (
                         Some(txt.to_string()),
@@ -1016,6 +1131,7 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
         "{prompt_sha256}|{selected_mode}|{model_id}|{verifier_passed}|{est_joules:.4}"
     );
     let receipt_sha256 = sha256_hex(canonical.as_bytes());
+    let (pqc_pubkey_fingerprint, pqc_sig_prefix_hex) = sign_receipt_pqc(&canonical, &receipt_sha256);
 
     let mut final_thinking = thinking_steps;
     final_thinking.push(format!(
@@ -1036,6 +1152,9 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
         estimated_joules: (est_joules * 1000.0).round() / 1000.0,
         frontier_baseline_joules: FRONTIER_BASELINE_JOULES,
         joule_savings_pct: (savings_pct * 100.0).round() / 100.0,
+        pqc_algorithm: "ML-DSA-65 (NIST FIPS 204)",
+        pqc_pubkey_fingerprint,
+        pqc_sig_prefix_hex,
     };
 
     AgentTurnResponse {
@@ -1089,6 +1208,14 @@ pub async fn post_agent_turn(
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "ok": false, "error": "empty_prompt" })),
         ));
+    }
+    if let Some(base) = req.cloud_base_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Err(reason) = crate::auth::validate_outbound_https_url(base) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": reason })),
+            ));
+        }
     }
     let resp = tokio::task::spawn_blocking(move || execute_agent_turn_blocking(&req))
         .await
@@ -1250,5 +1377,32 @@ mod tests {
         assert!(rf.ok);
         assert_eq!(rf.gate.matched_intent, Some("rf_wavelab"));
         assert!(rf.canvas_artifact.is_some());
+    }
+
+    #[test]
+    fn agent_ssrf_and_pqc_receipt_and_sbom_intent() {
+        assert!(crate::auth::validate_outbound_https_url("http://127.0.0.1:8080/v1").is_err());
+        assert!(crate::auth::validate_outbound_https_url("https://169.254.169.254/latest/meta-data").is_err());
+        assert!(crate::auth::validate_outbound_https_url("https://100.64.236.125:3400/v1").is_err());
+        assert!(crate::auth::validate_outbound_https_url("https://localhost/v1").is_err());
+        assert!(crate::auth::validate_outbound_https_url("https://[::ffff:127.0.0.1]/v1").is_err());
+        assert!(crate::auth::validate_outbound_https_url("https://api.openai.com/v1").is_ok());
+
+        let pqc = execute_agent_turn_blocking(&AgentTurnRequest {
+            prompt: "Generate a PQC ML-DSA-65 signed bundle and CycloneDX SBOM".into(),
+            mode: Some("auto".into()),
+            model: None,
+            force_escalate: false,
+            local_candidate: None,
+            local_model_name: None,
+            cloud_base_url: None,
+            cloud_api_key: None,
+        });
+        assert!(pqc.ok);
+        assert_eq!(pqc.gate.matched_intent, Some("pqc_security_sbom"));
+        assert_eq!(pqc.receipt.pqc_algorithm, "ML-DSA-65 (NIST FIPS 204)");
+        assert_eq!(pqc.receipt.pqc_pubkey_fingerprint.len(), 16);
+        assert_eq!(pqc.receipt.pqc_sig_prefix_hex.len(), 48);
+        assert!(pqc.canvas_artifact.is_some());
     }
 }

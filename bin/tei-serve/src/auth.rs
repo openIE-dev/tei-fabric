@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::Write;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -2544,28 +2545,135 @@ pub async fn sync_portal(
     })))
 }
 
-fn is_private_ipv4(host: &str) -> bool {
-    let parts: Vec<&str> = host.split('.').collect();
-    if parts.len() != 4 {
-        return false;
+fn is_blocked_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_blocked_ipv4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_blocked_ipv4(mapped);
+            }
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+                || v6 == Ipv6Addr::LOCALHOST
+        }
     }
-    let Ok(a) = parts[0].parse::<u8>() else { return false };
-    let Ok(b) = parts[1].parse::<u8>() else { return false };
-    if parts[2].parse::<u8>().is_err() || parts[3].parse::<u8>().is_err() {
-        return false;
-    }
-    a == 0
-        || a == 10
-        || a == 127
-        || (a == 169 && b == 254)
-        || (a == 172 && (16..=31).contains(&b))
-        || (a == 192 && b == 168)
+}
+
+fn is_blocked_ipv4(v4: Ipv4Addr) -> bool {
+    let [a, b, _, _] = v4.octets();
+    v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || v4.is_multicast()
+        || v4.is_documentation()
+        || a == 0
         || (a == 100 && (64..=127).contains(&b))
 }
 
+fn is_private_ipv4(host: &str) -> bool {
+    host.parse::<Ipv4Addr>()
+        .map(is_blocked_ipv4)
+        .unwrap_or(false)
+}
+
+fn extract_https_host_and_port(trimmed_lower: &str) -> Result<(&str, u16), &'static str> {
+    if trimmed_lower.starts_with("javascript:")
+        || trimmed_lower.starts_with("data:")
+        || trimmed_lower.starts_with("file:")
+        || trimmed_lower.starts_with("gopher:")
+    {
+        return Err("URL scheme is not permitted.");
+    }
+    if trimmed_lower.starts_with("http://") {
+        return Err("Custom endpoints and webhooks must use https:// TLS transport.");
+    }
+    if !trimmed_lower.starts_with("https://") {
+        return Err("Endpoint target must be a valid https:// URL.");
+    }
+    let authority = trimmed_lower
+        .trim_start_matches("https://")
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("");
+    let host_port = authority
+        .rsplit_once('@')
+        .map(|(_, h)| h)
+        .unwrap_or(authority);
+    let (host, port) = if let Some(rest) = host_port.strip_prefix('[') {
+        let end = rest.find(']').ok_or("Invalid IPv6 host syntax.")?;
+        let h = &rest[..end];
+        let p = rest[end + 1..]
+            .strip_prefix(':')
+            .and_then(|ps| ps.parse::<u16>().ok())
+            .unwrap_or(443);
+        (h, p)
+    } else if let Some((h, ps)) = host_port.rsplit_once(':') {
+        let p = ps.parse::<u16>().map_err(|_| "Invalid port in HTTPS URL.")?;
+        (h, p)
+    } else {
+        (host_port, 443)
+    };
+    if host.is_empty() {
+        return Err("HTTPS endpoint host cannot be empty.");
+    }
+    Ok((host, port))
+}
+
+pub(crate) fn validate_outbound_https_url(target: &str) -> Result<(), &'static str> {
+    let lower = target.trim().to_ascii_lowercase();
+    let (host, _) = extract_https_host_and_port(&lower)?;
+    let literal_blocked = host
+        .parse::<IpAddr>()
+        .map(is_blocked_ip)
+        .unwrap_or(false);
+    if literal_blocked
+        || host == "localhost"
+        || host.ends_with(".localhost")
+        || host == "::1"
+        || host == "::"
+        || host.starts_with("fc")
+        || host.starts_with("fd")
+        || host.starts_with("fe80")
+        || host == "metadata.google.internal"
+        || host.ends_with(".internal")
+        || host.ends_with(".local")
+        || is_private_ipv4(host)
+    {
+        return Err("Private network, loopback, and cloud metadata endpoints are blocked by SSRF policy.");
+    }
+    Ok(())
+}
+
+pub(crate) fn resolve_and_check_public_https(target: &str) -> Result<(), &'static str> {
+    validate_outbound_https_url(target)?;
+    let lower = target.trim().to_ascii_lowercase();
+    let (host, port) = extract_https_host_and_port(&lower)?;
+    if host.parse::<IpAddr>().is_ok() {
+        return Ok(());
+    }
+    let addrs = (host, port)
+        .to_socket_addrs()
+        .map_err(|_| "Outbound HTTPS host DNS resolution failed.")?;
+    let mut saw_any = false;
+    for addr in addrs {
+        saw_any = true;
+        if is_blocked_ip(addr.ip()) {
+            return Err("Resolved destination IP is blocked by outbound SSRF policy.");
+        }
+    }
+    if !saw_any {
+        return Err("Outbound HTTPS host resolved to no addresses.");
+    }
+    Ok(())
+}
+
 fn validate_portal_target(provider: &str, target: &str) -> Result<(), &'static str> {
-    let trimmed = target.trim();
-    let lower = trimmed.to_ascii_lowercase();
+    let lower = target.trim().to_ascii_lowercase();
     if lower.starts_with("javascript:")
         || lower.starts_with("data:")
         || lower.starts_with("file:")
@@ -2577,36 +2685,7 @@ fn validate_portal_target(provider: &str, target: &str) -> Result<(), &'static s
         return Err("Custom endpoints and webhooks must use https:// TLS transport.");
     }
     if lower.starts_with("https://") || provider == "custom" {
-        if !lower.starts_with("https://") {
-            return Err("Custom portal target must be a valid https:// URL.");
-        }
-        let authority = lower
-            .trim_start_matches("https://")
-            .split('/')
-            .next()
-            .unwrap_or("");
-        let host = authority
-            .rsplit_once('@')
-            .map(|(_, h)| h)
-            .unwrap_or(authority)
-            .split(':')
-            .next()
-            .unwrap_or("")
-            .trim_matches(['[', ']']);
-        if host.is_empty()
-            || host == "localhost"
-            || host == "::1"
-            || host == "::"
-            || host.starts_with("fc")
-            || host.starts_with("fd")
-            || host.starts_with("fe80")
-            || host == "metadata.google.internal"
-            || host.ends_with(".internal")
-            || host.ends_with(".local")
-            || is_private_ipv4(host)
-        {
-            return Err("Private network, loopback, and cloud metadata endpoints are blocked by SSRF policy.");
-        }
+        validate_outbound_https_url(target)?;
     }
     Ok(())
 }

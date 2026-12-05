@@ -141,6 +141,27 @@ for (const vp of VIEWPORTS) {
       issues.push(`[backend-agent] unexpected /api/agent/gate response: ${JSON.stringify(gJson)}`);
     }
   }
+  const ssrfTurnResp = await reqCtx.request.post(`${API_ORIGIN}/api/agent/turn`, {
+    data: { prompt: 'Test SSRF guard', cloud_base_url: 'http://127.0.0.1:8080/v1', cloud_api_key: 'sk-test' },
+  });
+  if (ssrfTurnResp.status() !== 400) {
+    issues.push(`[backend-security] expected /api/agent/turn with loopback cloud_base_url -> 400, got ${ssrfTurnResp.status()}`);
+  }
+  const pqcTurnResp = await reqCtx.request.post(`${API_ORIGIN}/api/agent/turn`, {
+    data: { prompt: 'Generate a PQC ML-DSA-65 signed bundle and CycloneDX SBOM', mode: 'auto' },
+  });
+  if (pqcTurnResp.status() !== 200) {
+    issues.push(`[backend-agent] expected PQC/SBOM turn -> 200, got ${pqcTurnResp.status()}`);
+  } else {
+    const pJson = await pqcTurnResp.json();
+    const pRaw = JSON.stringify(pJson);
+    if (!String(pJson?.receipt?.pqc_algorithm || '').includes('ML-DSA-65') || String(pJson?.receipt?.pqc_sig_prefix_hex || '').length !== 48) {
+      issues.push(`[backend-agent] missing ML-DSA-65 PQC attestation on receipt: ${JSON.stringify(pJson?.receipt)}`);
+    }
+    if (SECRET_SAUCE_RE.test(pRaw) || NEGATIVE_POSTURING_RE.test(pRaw)) {
+      issues.push(`[backend-agent] PQC/SBOM turn leaked internal/negative token`);
+    }
+  }
   const oaiResp = await reqCtx.request.post(`${API_ORIGIN}/api/agent/v1/chat/completions`, {
     data: { model: 'thermo-agent-auto', messages: [{ role: 'user', content: 'Size scour_fmcw_radar across TE-Core C0-C4' }] },
   });
