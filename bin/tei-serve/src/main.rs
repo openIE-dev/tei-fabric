@@ -1383,7 +1383,7 @@ async fn rate_limit_middleware(
     } else if path.starts_with("/api/auth/") {
         (240usize, "auth")
     } else if path.starts_with("/api/agent/") {
-        (240usize, "agent")
+        (600usize, "agent")
     } else {
         (0usize, "")
     };
@@ -1436,7 +1436,7 @@ async fn security_headers_middleware(
     );
     h.insert(
         HeaderName::from_static("permissions-policy"),
-        HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=()"),
+        HeaderValue::from_static("camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()"),
     );
     h.insert(
         HeaderName::from_static("cross-origin-opener-policy"),
@@ -1489,6 +1489,10 @@ pub(crate) fn build_router(state: AppState) -> Router {
             HeaderName::from_static("x-upload-id"),
             HeaderName::from_static("x-chunk-index"),
             HeaderName::from_static("x-chunk-total"),
+        ])
+        .expose_headers([
+            HeaderName::from_static("x-thermoedge-voice"),
+            HeaderName::from_static("x-thermoedge-tts-engine"),
         ]);
 
     let onnx_routes = Router::new()
@@ -1557,6 +1561,16 @@ pub(crate) fn build_router(state: AppState) -> Router {
         ))
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024));
 
+    let agent_multimodal_routes = Router::new()
+        .route("/api/agent/turn", post(agent::post_agent_turn))
+        .route("/api/agent/v1/chat/completions", post(agent::post_openai_chat_completions))
+        .route("/api/agent/voice/voices", get(agent::get_agent_voices))
+        .route("/api/agent/voice/stt", post(agent::post_agent_voice_stt))
+        .route("/api/agent/voice/tts", post(agent::post_agent_voice_tts))
+        .route("/api/agent/voice/call-turn", post(agent::post_agent_voice_call_turn))
+        .route("/api/agent/vision/analyze", post(agent::post_agent_vision_analyze))
+        .layer(DefaultBodyLimit::max(8 * 1024 * 1024));
+
     let rl_state = Arc::new(RateLimitState::default());
 
     Router::new()
@@ -1566,8 +1580,6 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/api/agent/models", get(agent::get_agent_models))
         .route("/api/agent/v1/models", get(agent::get_agent_models))
         .route("/api/agent/gate", post(agent::post_agent_gate))
-        .route("/api/agent/turn", post(agent::post_agent_turn))
-        .route("/api/agent/v1/chat/completions", post(agent::post_openai_chat_completions))
         .route("/api/auth/session", get(auth::get_auth_session))
         .route("/api/auth/passkey/start", post(auth::post_passkey_start))
         .route("/api/auth/passkey/finish", post(auth::post_passkey_finish))
@@ -1575,6 +1587,7 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/api/auth/email/verify", post(auth::post_email_verify))
         .route("/api/auth/logout", post(auth::post_logout))
         .layer(DefaultBodyLimit::max(256 * 1024))
+        .merge(agent_multimodal_routes)
         .merge(protected)
         .merge(onnx_routes)
         .fallback(not_found)

@@ -23,7 +23,7 @@ const UNAUTH_ONLY_BANNED_RE =
 const AMBIENT_RF_MYTH_RE =
   /harvesting the noise floor|unregulated frequencies|unused bands|rf energy harvesting|aem30940|350\s*f supercap/i;
 const SECRET_SAUCE_RE =
-  /\b(dhebh|dicg|ucb\s*n64|stage-0\s*gate|mol_0[1-8]|scholar\.askdavidc|block64|0\.461\s*bpw|exactbutterfly\w*|pythagorean|227\.6|kulisch|liquid\s+mill|liquid\s+silicon|waios|teios|tei-fabric|tei\s+studio|sel4|microkit|44\s+protection\s+domains|slsarena|wa2ism|\blcc\b|freivalds|hybnet|periodic\s+stack|258\s+primitives|gdsfactory|thrml|crosssim|debenedictis|aether-t|particle\s+tachyon|tachyon|arduino|portenta|openmv|nicla|adafruit|qualcomm|starlink|viasat|hubble\s+network|wiliot|myriota|ast\s+spacemobile|multitech|fdot|ncdot|gdot|scdot|srta|gadc|diu\s+gambit|sbir|suntrax|i-street|cactus\s+compute|liquid\s+ai|\blfm\b|prismml|bonsai|gemma\s*4|prompt\s+api|thinking\s+labs|inkling|ollama|vllm)\b/i;
+  /\b(dhebh|dicg|ucb\s*n64|stage-0\s*gate|mol_0[1-8]|scholar\.askdavidc|block64|0\.461\s*bpw|exactbutterfly\w*|pythagorean|227\.6|kulisch|liquid\s+mill|liquid\s+silicon|waios|teios|tei-fabric|tei\s+studio|sel4|microkit|44\s+protection\s+domains|slsarena|wa2ism|\blcc\b|freivalds|hybnet|periodic\s+stack|258\s+primitives|gdsfactory|thrml|crosssim|debenedictis|aether-t|particle\s+tachyon|tachyon|arduino|portenta|openmv|nicla|adafruit|qualcomm|starlink|viasat|hubble\s+network|wiliot|myriota|ast\s+spacemobile|multitech|fdot|ncdot|gdot|scdot|srta|gadc|diu\s+gambit|sbir|suntrax|i-street|cactus\s+compute|liquid\s+ai|\blfm\b|prismml|bonsai|gemma\s*4|prompt\s+api|thinking\s+labs|inkling|ollama|vllm|mei|metheia|mei-voice)\b|metheia\.ai|x-mei-/i;
 const NEGATIVE_POSTURING_RE = /\b(anti-pattern|antipattern|brittle|bloated|toy\s+lab|us\s+vs\.?\s+them)\b/i;
 
 const GATED_URLS = CLOUD_URL
@@ -423,9 +423,16 @@ for (const vp of VIEWPORTS) {
     await secReqCtx.close();
   }
 
-  // Studio header Agent drawer button opens #tei-agent-drawer cleanly
+  // Studio header Agent drawer button opens #tei-agent-drawer cleanly with Voice/Video controls
   await page.click('#tei-nav-agent-btn');
   await page.waitForSelector('#tei-agent-drawer:not(.hidden)', { timeout: 5000 });
+  const hasVoiceControls = await page.evaluate(() => Boolean(
+    document.getElementById('tei-ag-call-btn') &&
+    document.getElementById('tei-ag-mic-btn') &&
+    document.getElementById('tei-ag-cam-btn') &&
+    document.getElementById('tei-ag-screen-btn')
+  ));
+  if (!hasVoiceControls) issues.push(`[${cur}] missing multimodal voice/video controls inside #tei-agent-drawer`);
   await page.click('#tei-ag-close');
 
   // Sign Out -> re-locks gate -> Returning Passkey Sign-In (discoverable / empty email!) unlocks cleanly

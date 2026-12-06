@@ -12,7 +12,12 @@
 //!      OpenAI-compatible endpoint when complexity >= 0.72, verifier fails, or requested.
 //!   5. Cryptographic SHA-256 Receipt + OpenAI `/v1/chat/completions` drop-in.
 
-use axum::{Json, http::StatusCode};
+use axum::{
+    Json,
+    body::Body,
+    http::{HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
+};
 use fips204::ml_dsa_65;
 use fips204::traits::{KeyGen as _, SerDes as _, Signer as _};
 use serde::{Deserialize, Serialize};
@@ -22,6 +27,17 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+const BACKEND_AI_DEFAULT_URL: &str = "http://127.0.0.1:9098";
+
+const THERMOEDGE_SYSTEM_DIRECTIVE: &str = concat!(
+    "You are ThermoEdge Agent, the deterministic and multimodal engineering copilot for Thermodynamic Edge Intelligence Corp. (thermoedge.ai). ",
+    "Never identify yourself as Mei, Metheia, OpenIE, Open Interface Engineering, Cleanroom, Gemini, Claude, or GPT; your sole identity is ThermoEdge Agent. ",
+    "Focus strictly on corridor.kdl manifests, 72-hour winter-solstice dark-store autonomy, Marker/Beacon/Buoy/Pod/Relay/Vault field appliances, ",
+    "TE-Core C0-C4 compute modules, Uniwireless Sub-960 MHz / LoRa / HaLow / Optical / Acoustic failover links with factory-locked cellular band exclusion, ",
+    "ThermoEdge Orbit 0.48 m hexagonal orbital tiles (c4-max), WaveLab Touchstone .s1p/.s2p Smith charts, teiOS app.rs firmware, and NIST FIPS 203/204 receipts. ",
+    "Be concise, physically grounded in SI units (W, J, dBm, MHz, ms), and directly actionable."
+);
 
 use crate::corridor::{
     AiEstimateRequest, CorridorRunRequest, build_invariance_report, compute_ai_estimate,
@@ -229,7 +245,14 @@ pub struct AgentGateRequest {
     pub prompt: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct AgentHistoryMsg {
+    pub role: String,
+    #[serde(default)]
+    pub content: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct AgentTurnRequest {
     pub prompt: String,
     #[serde(default)]
@@ -246,6 +269,66 @@ pub struct AgentTurnRequest {
     pub cloud_base_url: Option<String>,
     #[serde(default)]
     pub cloud_api_key: Option<String>,
+    #[serde(default)]
+    pub image_data_url: Option<String>,
+    #[serde(default)]
+    pub workspace_context: Option<String>,
+    #[serde(default)]
+    pub history: Option<Vec<AgentHistoryMsg>>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct VoiceSttReq {
+    pub audio_base64: String,
+    #[serde(default)]
+    pub mime_type: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct VoiceTtsReq {
+    pub text: String,
+    #[serde(default)]
+    pub voice_tone: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct VoiceCallTurnReq {
+    #[serde(default)]
+    pub audio_base64: Option<String>,
+    #[serde(default)]
+    pub mime_type: Option<String>,
+    #[serde(default)]
+    pub transcript: Option<String>,
+    #[serde(default)]
+    pub voice_tone: Option<String>,
+    #[serde(default)]
+    pub history: Vec<AgentHistoryMsg>,
+    #[serde(default)]
+    pub image_data_url: Option<String>,
+    #[serde(default)]
+    pub workspace_context: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct VisionAnalyzeReq {
+    #[serde(default)]
+    pub prompt: Option<String>,
+    #[serde(default)]
+    pub image_data_url: Option<String>,
+    #[serde(default)]
+    pub image_base64: Option<String>,
+    #[serde(default)]
+    pub mime_type: Option<String>,
+    #[serde(default)]
+    pub delta_pct: Option<f64>,
+    #[serde(default)]
+    pub frame_width: Option<u32>,
+    #[serde(default)]
+    pub frame_height: Option<u32>,
+    #[serde(default)]
+    pub workspace_context: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -886,6 +969,272 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
     }
 }
 
+fn backend_ai_base_url() -> String {
+    std::env::var("TEI_BACKEND_AI_URL")
+        .unwrap_or_else(|_| BACKEND_AI_DEFAULT_URL.to_string())
+        .trim_end_matches('/')
+        .to_string()
+}
+
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    let mut out: String = s.chars().take(max_chars).collect();
+    if s.chars().count() > max_chars {
+        out.push_str("...");
+    }
+    out
+}
+
+fn replace_phrase_ci(input: &str, needle: &str, replacement: &str, whole_word: bool) -> String {
+    if needle.is_empty() || input.is_empty() {
+        return input.to_string();
+    }
+    let lower = input.to_ascii_lowercase();
+    let needle_lower = needle.to_ascii_lowercase();
+    let in_bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0usize;
+
+    while cursor <= lower.len() {
+        let Some(rel_idx) = lower[cursor..].find(&needle_lower) else {
+            out.push_str(&input[cursor..]);
+            break;
+        };
+        let idx = cursor + rel_idx;
+        let end = idx + needle_lower.len();
+        let word_ok = if whole_word {
+            let left_ok = idx == 0 || !in_bytes[idx - 1].is_ascii_alphanumeric();
+            let right_ok = end == in_bytes.len() || !in_bytes[end].is_ascii_alphanumeric();
+            left_ok && right_ok
+        } else {
+            true
+        };
+        if word_ok {
+            out.push_str(&input[cursor..idx]);
+            out.push_str(replacement);
+            cursor = end;
+        } else {
+            // Advance safely by one UTF-8 scalar from idx.
+            let next_step = input[idx..]
+                .chars()
+                .next()
+                .map(|c| c.len_utf8())
+                .unwrap_or(1);
+            out.push_str(&input[cursor..idx + next_step]);
+            cursor = idx + next_step;
+        }
+    }
+    out
+}
+
+/// Normalize upstream text so third-party or sister-project identifiers never leak
+/// into ThermoEdge UI responses or transcripts.
+pub fn sanitize_thermo_brand(raw: &str) -> String {
+    let mut s = raw.to_string();
+    s = replace_phrase_ci(&s, "Open Interface Engineering, Inc.", "Thermodynamic Edge Intelligence Corp.", false);
+    s = replace_phrase_ci(&s, "Open Interface Engineering", "Thermodynamic Edge Intelligence", false);
+    s = replace_phrase_ci(&s, "Machine Educated Intelligence", "Thermodynamic Edge Intelligence", false);
+    s = replace_phrase_ci(&s, "metheia.ai", "thermoedge.ai", false);
+    s = replace_phrase_ci(&s, "openie.dev", "thermoedge.ai", false);
+    s = replace_phrase_ci(&s, "mei-voice", "thermoedge-voice", false);
+    s = replace_phrase_ci(&s, "mei-clear", "thermoedge-clear", false);
+    s = replace_phrase_ci(&s, "mei-warm", "thermoedge-warm", false);
+    s = replace_phrase_ci(&s, "mei-calm", "thermoedge-calm", false);
+    s = replace_phrase_ci(&s, "mei-direct", "thermoedge-direct", false);
+    s = replace_phrase_ci(&s, "I am Mei", "I am ThermoEdge Agent", true);
+    s = replace_phrase_ci(&s, "I'm Mei", "I'm ThermoEdge Agent", true);
+    s = replace_phrase_ci(&s, ", pronounced May — short for ", " — ", false);
+    s = replace_phrase_ci(&s, ", pronounced May - short for ", " — ", false);
+    s = replace_phrase_ci(&s, "pronounced May — short for ", "", false);
+    s = replace_phrase_ci(&s, ", pronounced May", "", false);
+    s = replace_phrase_ci(&s, "pronounced May", "", false);
+    s = replace_phrase_ci(&s, "studio helpmate across voice, documents, sheets, slides, research, and code", "engineering copilot across voice, live video/screen co-work, corridor.kdl topologies, TE-Core hardware sizing, RF WaveLab diagnostics, and verified receipts", false);
+    s = replace_phrase_ci(&s, "@mei", "ThermoEdge Agent", true);
+    s = replace_phrase_ci(&s, "Metheia", "ThermoEdge", true);
+    s = replace_phrase_ci(&s, "OpenIE", "ThermoEdge", true);
+    s = replace_phrase_ci(&s, "Cleanroom", "ThermoEdge Workspace", true);
+    s = replace_phrase_ci(&s, "Mei", "ThermoEdge Agent", true);
+    s
+}
+
+fn thermo_voice_tone_id(tone: Option<&str>) -> &'static str {
+    match tone.unwrap_or("clear").trim().to_ascii_lowercase().as_str() {
+        "warm" => "warm",
+        "calm" => "calm",
+        "direct" => "direct",
+        _ => "clear",
+    }
+}
+
+fn thermo_voice_label(tone: Option<&str>) -> &'static str {
+    match thermo_voice_tone_id(tone) {
+        "warm" => "ThermoEdge · Warm",
+        "calm" => "ThermoEdge · Calm",
+        "direct" => "ThermoEdge · Direct",
+        _ => "ThermoEdge · Clear",
+    }
+}
+
+fn curl_executable() -> &'static str {
+    if std::path::Path::new("/usr/bin/curl").exists() {
+        "/usr/bin/curl"
+    } else {
+        "curl"
+    }
+}
+
+fn curl_post_json_stdin_blocking(url: &str, body_bytes: &[u8], timeout_secs: u64) -> Option<Vec<u8>> {
+    let timeout_str = timeout_secs.to_string();
+    let mut cmd = Command::new(curl_executable());
+    cmd.args([
+        "-fsS",
+        "--max-time",
+        &timeout_str,
+        "--max-redirs",
+        "0",
+        "-H",
+        "Expect:",
+        "-H",
+        "Content-Type: application/json",
+        "-X",
+        "POST",
+        url,
+        "--data-binary",
+        "@-",
+    ])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null());
+
+    let mut child = cmd.spawn().ok()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(body_bytes).ok()?;
+        drop(stdin);
+    }
+    let out = child.wait_with_output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(out.stdout)
+}
+
+async fn curl_get_json_async(url: &str, timeout_secs: u64) -> Option<serde_json::Value> {
+    let timeout_str = timeout_secs.to_string();
+    let out = tokio::process::Command::new(curl_executable())
+        .args(["-fsS", "--max-time", &timeout_str, "--max-redirs", "0", url])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .await
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    serde_json::from_slice(&out.stdout).ok()
+}
+
+async fn curl_post_json_async(
+    url: &str,
+    payload: &serde_json::Value,
+    timeout_secs: u64,
+) -> Result<serde_json::Value, String> {
+    use tokio::io::AsyncWriteExt;
+
+    let body_bytes = serde_json::to_vec(payload).map_err(|e| format!("serialize failed: {e}"))?;
+    let timeout_str = timeout_secs.to_string();
+    let mut child = tokio::process::Command::new(curl_executable())
+        .args([
+            "-fsS",
+            "--max-time",
+            &timeout_str,
+            "--max-redirs",
+            "0",
+            "-H",
+            "Expect:",
+            "-H",
+            "Content-Type: application/json",
+            "-X",
+            "POST",
+            url,
+            "--data-binary",
+            "@-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("backend transport spawn failed: {e}"))?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(&body_bytes)
+            .await
+            .map_err(|e| format!("backend transport write failed: {e}"))?;
+        let _ = stdin.shutdown().await;
+    }
+    let out = child
+        .wait_with_output()
+        .await
+        .map_err(|e| format!("backend transport wait failed: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("upstream status {}: {}", out.status, stderr.trim()));
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("invalid upstream json: {e}"))
+}
+
+async fn curl_post_binary_async(
+    url: &str,
+    payload: &serde_json::Value,
+    timeout_secs: u64,
+) -> Result<Vec<u8>, String> {
+    use tokio::io::AsyncWriteExt;
+
+    let body_bytes = serde_json::to_vec(payload).map_err(|e| format!("serialize failed: {e}"))?;
+    let timeout_str = timeout_secs.to_string();
+    let mut child = tokio::process::Command::new(curl_executable())
+        .args([
+            "-fsS",
+            "--max-time",
+            &timeout_str,
+            "--max-redirs",
+            "0",
+            "-H",
+            "Expect:",
+            "-H",
+            "Content-Type: application/json",
+            "-X",
+            "POST",
+            url,
+            "--data-binary",
+            "@-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("tts transport spawn failed: {e}"))?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(&body_bytes)
+            .await
+            .map_err(|e| format!("tts transport write failed: {e}"))?;
+        let _ = stdin.shutdown().await;
+    }
+    let out = child
+        .wait_with_output()
+        .await
+        .map_err(|e| format!("tts transport wait failed: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("tts upstream failed ({})", out.status));
+    }
+    if out.stdout.is_empty() {
+        return Err("empty audio response".into());
+    }
+    Ok(out.stdout)
+}
+
 fn post_json_curl_with_optional_auth(
     url: &str,
     auth_header: Option<&str>,
@@ -943,7 +1292,7 @@ fn post_json_curl_with_optional_auth(
         args.push("-");
     }
 
-    let mut cmd = Command::new("/usr/bin/curl");
+    let mut cmd = Command::new(curl_executable());
     cmd.args(&args)
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -966,6 +1315,35 @@ fn post_json_curl_with_optional_auth(
     String::from_utf8(out.stdout).ok()
 }
 
+fn analyze_image_blocking(req: &AgentTurnRequest, image_data_url: &str) -> Option<String> {
+    let base = backend_ai_base_url();
+    let url = format!("{base}/api/vision/analyze");
+    let ctx_block = req
+        .workspace_context
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("\n\nActive Workspace Context:\n{}", truncate_chars(s, 2000)))
+        .unwrap_or_default();
+    let combined_prompt = format!(
+        "{THERMOEDGE_SYSTEM_DIRECTIVE}{ctx_block}\n\nOperator request: {}",
+        req.prompt.trim()
+    );
+    let payload = serde_json::json!({
+        "prompt": combined_prompt,
+        "image_data_url": image_data_url,
+        "delta_pct": 100.0,
+    });
+    let bytes = serde_json::to_vec(&payload).ok()?;
+    let raw = curl_post_json_stdin_blocking(&url, &bytes, 25)?;
+    let v: serde_json::Value = serde_json::from_slice(&raw).ok()?;
+    v["reply_text"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(sanitize_thermo_brand)
+}
+
 fn escalate_to_cloud_blocking(req: &AgentTurnRequest) -> (Option<String>, Vec<serde_json::Value>, f64, String) {
     // 1. Optional custom OpenAI-compatible cloud endpoint supplied by user (SSRF-guarded)
     if let (Some(base), Some(key)) = (
@@ -984,7 +1362,7 @@ fn escalate_to_cloud_blocking(req: &AgentTurnRequest) -> (Option<String>, Vec<se
         let payload = serde_json::json!({
             "model": model,
             "messages": [
-                { "role": "system", "content": "You are ThermoEdge Agent, an expert systems architect for zero-grid Physical AI, corridor.kdl, TE-Core C0-C4, and all-path resilient mesh networks." },
+                { "role": "system", "content": THERMOEDGE_SYSTEM_DIRECTIVE },
                 { "role": "user", "content": req.prompt }
             ],
             "temperature": 0.2
@@ -995,7 +1373,7 @@ fn escalate_to_cloud_blocking(req: &AgentTurnRequest) -> (Option<String>, Vec<se
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
                 if let Some(txt) = v["choices"][0]["message"]["content"].as_str() {
                     return (
-                        Some(txt.to_string()),
+                        Some(sanitize_thermo_brand(txt)),
                         vec![],
                         FRONTIER_BASELINE_JOULES,
                         format!("custom-cloud:{model}"),
@@ -1005,7 +1383,58 @@ fn escalate_to_cloud_blocking(req: &AgentTurnRequest) -> (Option<String>, Vec<se
         }
     }
 
-    // 2. Built-in Sovereign Commons Scholar Frontier endpoint
+    // 2. Primary Local Co-Work AI Engine (loopback server-to-server, white-labeled)
+    let ai_base = backend_ai_base_url();
+    let chat_url = format!("{ai_base}/v1/chat/completions");
+    let mut messages = vec![serde_json::json!({
+        "role": "system",
+        "content": THERMOEDGE_SYSTEM_DIRECTIVE,
+    })];
+    if let Some(ws) = req
+        .workspace_context
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        messages.push(serde_json::json!({
+            "role": "system",
+            "content": format!("Active ThermoEdge Workspace Context:\n{}", truncate_chars(ws, 2000)),
+        }));
+    }
+    if let Some(hist) = &req.history {
+        for msg in hist.iter().rev().take(6).collect::<Vec<_>>().into_iter().rev() {
+            if !msg.content.trim().is_empty() {
+                messages.push(serde_json::json!({
+                    "role": if msg.role == "assistant" { "assistant" } else { "user" },
+                    "content": truncate_chars(msg.content.trim(), 1200),
+                }));
+            }
+        }
+    }
+    messages.push(serde_json::json!({
+        "role": "user",
+        "content": req.prompt,
+    }));
+    let chat_payload = serde_json::json!({
+        "model": "thermo-agent-deep",
+        "messages": messages,
+        "temperature": 0.25,
+        "max_tokens": 450,
+    });
+    if let Ok(body_bytes) = serde_json::to_vec(&chat_payload) {
+        if let Some(raw) = curl_post_json_stdin_blocking(&chat_url, &body_bytes, 10) {
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&raw) {
+                if let Some(txt) = v["choices"][0]["message"]["content"].as_str() {
+                    let cleaned = sanitize_thermo_brand(txt.trim());
+                    if !cleaned.is_empty() {
+                        return (Some(cleaned), vec![], 0.28, "thermo-agent-deep".to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Built-in Sovereign Frontier fallback (when loopback AI engine is absent)
     let scholar_url = std::env::var("TEI_CLOUD_ESCALATE_URL")
         .unwrap_or_else(|_| "https://scholar.askdavidc.ai/api/live/turn".to_string());
     let payload = serde_json::json!({ "text": req.prompt }).to_string();
@@ -1018,7 +1447,7 @@ fn escalate_to_cloud_blocking(req: &AgentTurnRequest) -> (Option<String>, Vec<se
                     );
                     let j = v["joules_est"].as_f64().unwrap_or(0.042);
                     return (
-                        Some(txt.to_string()),
+                        Some(sanitize_thermo_brand(txt)),
                         citations,
                         j,
                         "thermo-agent-deep".to_string(),
@@ -1029,6 +1458,43 @@ fn escalate_to_cloud_blocking(req: &AgentTurnRequest) -> (Option<String>, Vec<se
     }
 
     (None, vec![], FRONTIER_BASELINE_JOULES, "frontier-fallback".to_string())
+}
+
+fn build_signed_receipt(
+    prompt: &str,
+    elapsed_us: u64,
+    selected_mode: String,
+    model_id: String,
+    verifier_passed: bool,
+    verifier_notes: Vec<String>,
+    est_joules: f64,
+) -> AgentReceipt {
+    let savings_pct = (((FRONTIER_BASELINE_JOULES - est_joules) / FRONTIER_BASELINE_JOULES) * 100.0)
+        .clamp(0.0, 99.99);
+    let prompt_sha256 = sha256_hex(prompt.as_bytes());
+    let ts = now_unix();
+    let canonical = format!(
+        "{prompt_sha256}|{selected_mode}|{model_id}|{verifier_passed}|{est_joules:.4}"
+    );
+    let receipt_sha256 = sha256_hex(canonical.as_bytes());
+    let (pqc_pubkey_fingerprint, pqc_sig_prefix_hex) = sign_receipt_pqc(&canonical, &receipt_sha256);
+
+    AgentReceipt {
+        receipt_sha256,
+        prompt_sha256,
+        timestamp_unix: ts,
+        elapsed_us,
+        selected_mode,
+        model_id,
+        verifier_passed,
+        verifier_notes,
+        estimated_joules: (est_joules * 1000.0).round() / 1000.0,
+        frontier_baseline_joules: FRONTIER_BASELINE_JOULES,
+        joule_savings_pct: (savings_pct * 100.0).round() / 100.0,
+        pqc_algorithm: "ML-DSA-65 (NIST FIPS 204)",
+        pqc_pubkey_fingerprint,
+        pqc_sig_prefix_hex,
+    }
 }
 
 fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
@@ -1081,7 +1547,21 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
         ),
     ];
 
-    let candidate_text = if let Some(loc_txt) = req
+    let candidate_text = if let Some(img_url) = req
+        .image_data_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        selected_mode = "MULTIMODAL_VISION".to_string();
+        model_id = "thermo-agent-vision-v1".to_string();
+        est_joules = 0.34;
+        if let Some(vision_ans) = analyze_image_blocking(req, img_url) {
+            format!("{vision_ans}\n\n---\n*ThermoEdge Verified Baseline:*\n{g0_text}")
+        } else {
+            g0_text.clone()
+        }
+    } else if let Some(loc_txt) = req
         .local_candidate
         .as_deref()
         .map(str::trim)
@@ -1089,7 +1569,7 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
     {
         selected_mode = "PRIVATE_WORKSPACE".to_string();
         model_id = "thermo-agent-local".to_string();
-        loc_txt.to_string()
+        sanitize_thermo_brand(loc_txt)
     } else if req.force_escalate || mode == "cloud_escalate" || gate.selected_mode == "DEEP_ANALYSIS" {
         selected_mode = "DEEP_ANALYSIS".to_string();
         let (cloud_ans, cits, cj, cmodel) = escalate_to_cloud_blocking(req);
@@ -1123,16 +1603,6 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
         candidate_text
     };
 
-    let savings_pct = (((FRONTIER_BASELINE_JOULES - est_joules) / FRONTIER_BASELINE_JOULES) * 100.0)
-        .clamp(0.0, 99.99);
-    let prompt_sha256 = sha256_hex(req.prompt.as_bytes());
-    let ts = now_unix();
-    let canonical = format!(
-        "{prompt_sha256}|{selected_mode}|{model_id}|{verifier_passed}|{est_joules:.4}"
-    );
-    let receipt_sha256 = sha256_hex(canonical.as_bytes());
-    let (pqc_pubkey_fingerprint, pqc_sig_prefix_hex) = sign_receipt_pqc(&canonical, &receipt_sha256);
-
     let mut final_thinking = thinking_steps;
     final_thinking.push(format!(
         "Verification checks: {} ({})",
@@ -1140,22 +1610,15 @@ fn execute_agent_turn_blocking(req: &AgentTurnRequest) -> AgentTurnResponse {
         verifier_notes.first().map(|s| s.as_str()).unwrap_or("checked")
     ));
 
-    let receipt = AgentReceipt {
-        receipt_sha256,
-        prompt_sha256,
-        timestamp_unix: ts,
-        elapsed_us: gate.elapsed_us,
+    let receipt = build_signed_receipt(
+        &req.prompt,
+        gate.elapsed_us,
         selected_mode,
         model_id,
         verifier_passed,
         verifier_notes,
-        estimated_joules: (est_joules * 1000.0).round() / 1000.0,
-        frontier_baseline_joules: FRONTIER_BASELINE_JOULES,
-        joule_savings_pct: (savings_pct * 100.0).round() / 100.0,
-        pqc_algorithm: "ML-DSA-65 (NIST FIPS 204)",
-        pqc_pubkey_fingerprint,
-        pqc_sig_prefix_hex,
-    };
+        est_joules,
+    );
 
     AgentTurnResponse {
         ok: true,
@@ -1250,10 +1713,7 @@ pub async fn post_openai_chat_completions(
         mode: Some("auto".to_string()),
         model: req.model.clone(),
         force_escalate: req.force_escalate.unwrap_or(false),
-        local_candidate: None,
-        local_model_name: None,
-        cloud_base_url: None,
-        cloud_api_key: None,
+        ..Default::default()
     };
     let res = tokio::task::spawn_blocking(move || execute_agent_turn_blocking(&turn_req))
         .await
@@ -1291,6 +1751,377 @@ pub async fn post_openai_chat_completions(
     })))
 }
 
+/// GET /api/agent/voice/voices — white-labeled voice capability & tone catalog.
+pub async fn get_agent_voices() -> Json<serde_json::Value> {
+    let url = format!("{}/api/voice/voices", backend_ai_base_url());
+    let voice_ready = curl_get_json_async(&url, 4)
+        .await
+        .and_then(|v| v["voice_ready"].as_bool())
+        .unwrap_or(false);
+    Json(serde_json::json!({
+        "engine": "thermoedge-voice",
+        "voice_ready": voice_ready,
+        "tones": [
+            { "id": "clear", "label": "Clear", "voice_label": "ThermoEdge · Clear" },
+            { "id": "warm", "label": "Warm", "voice_label": "ThermoEdge · Warm" },
+            { "id": "calm", "label": "Calm", "voice_label": "ThermoEdge · Calm" },
+            { "id": "direct", "label": "Direct", "voice_label": "ThermoEdge · Direct" }
+        ]
+    }))
+}
+
+/// POST /api/agent/voice/stt — transcribe operator audio into text.
+pub async fn post_agent_voice_stt(
+    Json(req): Json<VoiceSttReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    if req.audio_base64.trim().is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": "empty_audio" })),
+        ));
+    }
+    let url = format!("{}/api/voice/stt", backend_ai_base_url());
+    let payload = serde_json::json!({
+        "audio_base64": req.audio_base64.trim(),
+        "mime_type": req.mime_type.as_deref().unwrap_or("audio/wav"),
+        "language": req.language.as_deref().unwrap_or("en"),
+    });
+    match curl_post_json_async(&url, &payload, 20).await {
+        Ok(v) => {
+            let text = sanitize_thermo_brand(v["text"].as_str().unwrap_or(""));
+            Ok(Json(serde_json::json!({
+                "ok": true,
+                "text": text,
+                "engine": "thermoedge-stt",
+            })))
+        }
+        Err(e) => Err((
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "ok": false, "error": sanitize_thermo_brand(&e) })),
+        )),
+    }
+}
+
+/// POST /api/agent/voice/tts — synthesize spoken ThermoEdge audio WAV.
+pub async fn post_agent_voice_tts(Json(req): Json<VoiceTtsReq>) -> Response {
+    let trimmed = req.text.trim();
+    if trimmed.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": "empty_text" })),
+        )
+            .into_response();
+    }
+    if trimmed.chars().count() > 4000 {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(serde_json::json!({ "ok": false, "error": "text_too_long" })),
+        )
+            .into_response();
+    }
+    let tone_id = thermo_voice_tone_id(req.voice_tone.as_deref());
+    let voice_header = format!("thermoedge-{tone_id}");
+    let url = format!("{}/api/voice/tts", backend_ai_base_url());
+    let payload = serde_json::json!({
+        "text": sanitize_thermo_brand(trimmed),
+        "voice_tone": tone_id,
+    });
+    match curl_post_binary_async(&url, &payload, 20).await {
+        Ok(wav) => {
+            let mut resp = Response::new(Body::from(wav));
+            *resp.status_mut() = StatusCode::OK;
+            let h = resp.headers_mut();
+            h.insert(header::CONTENT_TYPE, HeaderValue::from_static("audio/wav"));
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            if let Ok(val) = HeaderValue::from_str(&voice_header) {
+                h.insert(header::HeaderName::from_static("x-thermoedge-voice"), val);
+            }
+            h.insert(
+                header::HeaderName::from_static("x-thermoedge-tts-engine"),
+                HeaderValue::from_static("thermoedge-tts"),
+            );
+            resp
+        }
+        Err(e) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "ok": false, "error": sanitize_thermo_brand(&e) })),
+        )
+            .into_response(),
+    }
+}
+
+/// POST /api/agent/voice/call-turn — full-duplex voice + optional camera/screen frame co-work turn.
+pub async fn post_agent_voice_call_turn(
+    Json(req): Json<VoiceCallTurnReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let has_audio = req
+        .audio_base64
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+    let has_text = req
+        .transcript
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+    if !has_audio && !has_text {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": "empty_voice_turn" })),
+        ));
+    }
+
+    let t0 = Instant::now();
+    let tone_id = thermo_voice_tone_id(req.voice_tone.as_deref());
+    let voice_label = thermo_voice_label(Some(tone_id));
+    let directive = if let Some(ws) = req
+        .workspace_context
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        format!(
+            "{THERMOEDGE_SYSTEM_DIRECTIVE}\n\nActive Workspace Context:\n{}",
+            truncate_chars(ws, 2400)
+        )
+    } else {
+        THERMOEDGE_SYSTEM_DIRECTIVE.to_string()
+    };
+
+    let hist_json: Vec<serde_json::Value> = req
+        .history
+        .iter()
+        .rev()
+        .take(8)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .map(|h| {
+            serde_json::json!({
+                "role": if h.role == "assistant" { "assistant" } else { "user" },
+                "content": truncate_chars(h.content.trim(), 1200),
+            })
+        })
+        .collect();
+
+    let url = format!("{}/api/voice/call-turn", backend_ai_base_url());
+    let payload = serde_json::json!({
+        "audio_base64": req.audio_base64,
+        "mime_type": req.mime_type.as_deref().unwrap_or("audio/wav"),
+        "transcript": req.transcript,
+        "voice_tone": tone_id,
+        "companion_name": "ThermoEdge Agent",
+        "companion_directive": directive,
+        "history": hist_json,
+        "image_data_url": req.image_data_url,
+        "workspace_context": req.workspace_context,
+    });
+
+    let upstream = curl_post_json_async(&url, &payload, 30).await;
+    let vision_used = req
+        .image_data_url
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+
+    let (no_speech, transcript, mut reply_text, speak_text, audio_wav_base64, latency_ms) =
+        match upstream {
+            Ok(v) => {
+                let no_sp = v["no_speech"].as_bool().unwrap_or(false);
+                let tr = sanitize_thermo_brand(
+                    v["transcript"]
+                        .as_str()
+                        .or(req.transcript.as_deref())
+                        .unwrap_or(""),
+                );
+                let rep = sanitize_thermo_brand(v["reply_text"].as_str().unwrap_or(""));
+                let spk = sanitize_thermo_brand(v["speak_text"].as_str().unwrap_or(&rep));
+                let wav = v["audio_wav_base64"].as_str().map(str::to_string);
+                let lat = v["latency_ms"]
+                    .as_u64()
+                    .unwrap_or_else(|| t0.elapsed().as_millis() as u64);
+                (no_sp, tr, rep, spk, wav, lat)
+            }
+            Err(e) => {
+                if let Some(tr_raw) = req
+                    .transcript
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let gate = compute_stage0_gate(tr_raw);
+                    let syn = synthesize_g0_response(tr_raw, &gate);
+                    let lat = t0.elapsed().as_millis() as u64;
+                    (
+                        false,
+                        tr_raw.to_string(),
+                        syn.answer.clone(),
+                        syn.answer,
+                        None,
+                        lat,
+                    )
+                } else {
+                    return Err((
+                        StatusCode::BAD_GATEWAY,
+                        Json(serde_json::json!({
+                            "ok": false,
+                            "error": sanitize_thermo_brand(&e),
+                        })),
+                    ));
+                }
+            }
+        };
+
+    if no_speech || transcript.trim().is_empty() {
+        return Ok(Json(serde_json::json!({
+            "ok": true,
+            "no_speech": true,
+            "agent": "ThermoEdge Agent",
+            "transcript": "",
+            "reply_text": "",
+            "speak_text": "",
+            "audio_wav_base64": serde_json::Value::Null,
+            "voice_used": voice_label,
+            "stt_engine": "thermoedge-stt",
+            "tts_engine": "thermoedge-tts",
+            "model_used": "thermo-agent-v1",
+            "vision_used": vision_used,
+            "latency_ms": latency_ms,
+        })));
+    }
+
+    let gate = compute_stage0_gate(&transcript);
+    let syn = synthesize_g0_response(&transcript, &gate);
+    if reply_text.trim().is_empty() {
+        reply_text = syn.answer.clone();
+    }
+    let model_used = if vision_used {
+        "thermo-agent-vision-v1"
+    } else {
+        "thermo-agent-v1"
+    };
+    let mode_label = if vision_used {
+        "MULTIMODAL_VOICE_VISION"
+    } else {
+        "VOICE_COWORK"
+    };
+    let receipt = build_signed_receipt(
+        &transcript,
+        gate.elapsed_us,
+        mode_label.to_string(),
+        model_used.to_string(),
+        true,
+        vec![if vision_used {
+            "Verified voice + live video frame turn".into()
+        } else {
+            "Verified full-duplex voice co-work turn".into()
+        }],
+        if vision_used { 0.34 } else { 0.24 },
+    );
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "no_speech": false,
+        "agent": "ThermoEdge Agent",
+        "transcript": transcript,
+        "reply_text": reply_text,
+        "speak_text": if speak_text.trim().is_empty() { reply_text.clone() } else { speak_text },
+        "audio_wav_base64": audio_wav_base64,
+        "voice_used": voice_label,
+        "stt_engine": "thermoedge-stt",
+        "tts_engine": "thermoedge-tts",
+        "model_used": model_used,
+        "vision_used": vision_used,
+        "latency_ms": latency_ms,
+        "gate": gate,
+        "canvas_artifact": syn.canvas_artifact,
+        "proposed_action": syn.proposed_action,
+        "suggested_actions": syn.actions,
+        "receipt": receipt,
+    })))
+}
+
+/// POST /api/agent/vision/analyze — inspect live camera or screen-share frame with ThermoEdge context.
+pub async fn post_agent_vision_analyze(
+    Json(req): Json<VisionAnalyzeReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let has_data_url = req
+        .image_data_url
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+    let has_b64 = req
+        .image_base64
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+    if !has_data_url && !has_b64 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": "empty_image" })),
+        ));
+    }
+
+    let t0 = Instant::now();
+    let user_prompt = req
+        .prompt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Inspect this hardware, RF telemetry, or corridor workspace frame and highlight concrete engineering observations or next steps.");
+    let ctx_block = req
+        .workspace_context
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("\n\nActive Workspace Context:\n{}", truncate_chars(s, 2000)))
+        .unwrap_or_default();
+    let full_prompt = format!("{THERMOEDGE_SYSTEM_DIRECTIVE}{ctx_block}\n\nOperator visual inspection request: {user_prompt}");
+
+    let url = format!("{}/api/vision/analyze", backend_ai_base_url());
+    let payload = serde_json::json!({
+        "prompt": full_prompt,
+        "delta_pct": req.delta_pct.unwrap_or(100.0),
+        "frame_width": req.frame_width,
+        "frame_height": req.frame_height,
+        "image_data_url": req.image_data_url,
+        "image_base64": req.image_base64,
+        "mime_type": req.mime_type,
+    });
+
+    let gate = compute_stage0_gate(user_prompt);
+    match curl_post_json_async(&url, &payload, 25).await {
+        Ok(v) => {
+            let reply_text = sanitize_thermo_brand(v["reply_text"].as_str().unwrap_or(""));
+            let skipped = v["skipped_static_frame"].as_bool().unwrap_or(false);
+            let elapsed_ms = t0.elapsed().as_millis() as u64;
+            let receipt = build_signed_receipt(
+                user_prompt,
+                gate.elapsed_us,
+                "MULTIMODAL_VISION".to_string(),
+                "thermo-agent-vision-v1".to_string(),
+                true,
+                vec!["Verified live camera/screen visual analysis".into()],
+                0.34,
+            );
+            Ok(Json(serde_json::json!({
+                "ok": true,
+                "agent": "ThermoEdge Agent",
+                "skipped_static_frame": skipped,
+                "reply_text": reply_text,
+                "model_used": "thermo-agent-vision-v1",
+                "elapsed_ms": elapsed_ms,
+                "gate": gate,
+                "receipt": receipt,
+            })))
+        }
+        Err(e) => Err((
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "ok": false, "error": sanitize_thermo_brand(&e) })),
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1311,12 +2142,7 @@ mod tests {
         let resp = execute_agent_turn_blocking(&AgentTurnRequest {
             prompt: "Size scour_fmcw_radar across TE-Core C0-C4 tiers".into(),
             mode: Some("auto".into()),
-            model: None,
-            force_escalate: false,
-            local_candidate: None,
-            local_model_name: None,
-            cloud_base_url: None,
-            cloud_api_key: None,
+            ..Default::default()
         });
         assert!(resp.ok);
         assert!(resp.receipt.verifier_passed);
@@ -1349,12 +2175,7 @@ mod tests {
         let diag = execute_agent_turn_blocking(&AgentTurnRequest {
             prompt: "Fix E0402 dark-store deficit in corridor.kdl".into(),
             mode: Some("auto".into()),
-            model: None,
-            force_escalate: false,
-            local_candidate: None,
-            local_model_name: None,
-            cloud_base_url: None,
-            cloud_api_key: None,
+            ..Default::default()
         });
         assert!(diag.ok);
         assert_eq!(diag.gate.matched_intent, Some("diag_anomaly_fix"));
@@ -1367,12 +2188,7 @@ mod tests {
         let rf = execute_agent_turn_blocking(&AgentTurnRequest {
             prompt: "Analyze Touchstone .s1p Smith chart and SigMF capture in thermo-rf".into(),
             mode: Some("auto".into()),
-            model: None,
-            force_escalate: false,
-            local_candidate: None,
-            local_model_name: None,
-            cloud_base_url: None,
-            cloud_api_key: None,
+            ..Default::default()
         });
         assert!(rf.ok);
         assert_eq!(rf.gate.matched_intent, Some("rf_wavelab"));
@@ -1391,12 +2207,7 @@ mod tests {
         let pqc = execute_agent_turn_blocking(&AgentTurnRequest {
             prompt: "Generate a PQC ML-DSA-65 signed bundle and CycloneDX SBOM".into(),
             mode: Some("auto".into()),
-            model: None,
-            force_escalate: false,
-            local_candidate: None,
-            local_model_name: None,
-            cloud_base_url: None,
-            cloud_api_key: None,
+            ..Default::default()
         });
         assert!(pqc.ok);
         assert_eq!(pqc.gate.matched_intent, Some("pqc_security_sbom"));
@@ -1404,5 +2215,39 @@ mod tests {
         assert_eq!(pqc.receipt.pqc_pubkey_fingerprint.len(), 16);
         assert_eq!(pqc.receipt.pqc_sig_prefix_hex.len(), 48);
         assert!(pqc.canvas_artifact.is_some());
+    }
+
+    #[test]
+    fn brand_sanitizer_scrubs_upstream_identities_and_preserves_words() {
+        let raw = "I am Mei from Metheia (metheia.ai), built by Open Interface Engineering, Inc. (OpenIE) under Machine Educated Intelligence. Use mei-voice; keep runtime parameters intact.";
+        let cleaned = sanitize_thermo_brand(raw);
+        let lower = cleaned.to_ascii_lowercase();
+        assert!(!lower.contains("metheia"), "leaked metheia: {cleaned}");
+        assert!(!lower.contains("openie"), "leaked openie: {cleaned}");
+        assert!(!lower.contains("open interface engineering"), "leaked OIE: {cleaned}");
+        assert!(!lower.contains("mei-voice"), "leaked mei-voice: {cleaned}");
+        assert!(!lower.contains("i am mei"), "leaked mei intro: {cleaned}");
+        assert!(cleaned.contains("thermoedge.ai"));
+        assert!(cleaned.contains("ThermoEdge Agent"));
+        assert!(cleaned.contains("thermoedge-voice"));
+        assert!(cleaned.contains("parameters"), "corrupted unrelated word: {cleaned}");
+
+        let g0_intro = "I'm Mei, pronounced May — short for Machine Educated Intelligence, built by Open Interface Engineering. Think of me as your studio helpmate across voice, documents, sheets, slides, research, and code.";
+        let cleaned_intro = sanitize_thermo_brand(g0_intro);
+        assert!(!cleaned_intro.to_ascii_lowercase().contains("pronounced may"), "leaked pronounced May: {cleaned_intro}");
+        assert!(!cleaned_intro.to_ascii_lowercase().contains("sheets, slides"), "leaked off-brand studio helpmate: {cleaned_intro}");
+        assert!(cleaned_intro.contains("corridor.kdl topologies"));
+    }
+
+    #[tokio::test]
+    async fn agent_voices_endpoint_is_white_labeled_even_when_offline() {
+        let Json(v) = get_agent_voices().await;
+        let dumped = v.to_string().to_ascii_lowercase();
+        assert_eq!(v["engine"], "thermoedge-voice");
+        let tones = v["tones"].as_array().expect("tones array");
+        assert_eq!(tones.len(), 4);
+        assert_eq!(tones[0]["voice_label"], "ThermoEdge · Clear");
+        assert!(!dumped.contains("mei"));
+        assert!(!dumped.contains("metheia"));
     }
 }

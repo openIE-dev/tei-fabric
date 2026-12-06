@@ -958,6 +958,34 @@ const {
           <button id="tei-ag-close" type="button" class="px-2 py-1 rounded border border-brand-border font-mono text-[10px] text-brand-gray hover:text-brand-white cursor-pointer">Esc</button>
         </div>
       </div>
+      <div class="px-4 py-2 border-b border-brand-border bg-black/30 space-y-1.5 font-mono text-[10px]">
+        <div class="flex flex-wrap items-center justify-between gap-1.5">
+          <div class="flex flex-wrap items-center gap-1">
+            <button id="tei-ag-call-btn" type="button" class="px-2 py-1 rounded border border-brand-cyan/45 bg-brand-cyan/15 text-brand-cyan font-semibold hover:bg-brand-cyan/25 cursor-pointer flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-brand-cyan"></span>
+              <span id="tei-ag-call-label">Voice</span>
+            </button>
+            <button id="tei-ag-mic-btn" type="button" title="Dictate voice prompt" class="px-2 py-1 rounded border border-brand-border text-brand-light hover:border-brand-amber cursor-pointer">Mic</button>
+            <button id="tei-ag-cam-btn" type="button" title="Share camera" class="px-2 py-1 rounded border border-brand-border text-brand-light hover:border-brand-cyan cursor-pointer">Cam</button>
+            <button id="tei-ag-screen-btn" type="button" title="Share screen" class="px-2 py-1 rounded border border-brand-border text-brand-light hover:border-brand-cyan cursor-pointer">Screen</button>
+          </div>
+          <select id="tei-ag-tone" aria-label="ThermoEdge Agent voice tone" class="rounded border border-brand-border bg-brand-navy px-1.5 py-0.5 text-[10px] text-brand-white">
+            <option value="clear">Clear</option>
+            <option value="warm">Warm</option>
+            <option value="calm">Calm</option>
+            <option value="direct">Direct</option>
+          </select>
+        </div>
+        <div id="tei-ag-media-strip" class="hidden space-y-1.5 pt-1 border-t border-brand-border/60">
+          <video id="tei-ag-video" autoplay playsinline muted class="hidden w-full max-h-32 rounded border border-brand-border bg-black object-cover"></video>
+          <div class="flex items-center gap-2">
+            <canvas id="tei-ag-wave" width="110" height="22" class="rounded border border-brand-border/70 bg-black/50 shrink-0"></canvas>
+            <span id="tei-ag-media-status" class="text-brand-slate truncate flex-1">Listening...</span>
+            <button id="tei-ag-snap-btn" type="button" class="hidden px-2 py-0.5 rounded border border-brand-amber/40 text-brand-amber hover:bg-brand-amber/10 cursor-pointer">Snap</button>
+            <button id="tei-ag-stop-spk" type="button" class="hidden px-2 py-0.5 rounded border border-red-400/40 text-red-300 cursor-pointer">Stop</button>
+          </div>
+        </div>
+      </div>
       <div id="tei-ag-msgs" class="flex-1 overflow-y-auto p-4 space-y-3 min-h-[200px] max-h-[44vh] text-xs font-body text-brand-slate">
         <div class="rounded-lg border border-brand-border bg-white/[0.02] p-3">
           Instant deterministic + workspace copilot for <span class="font-mono text-brand-white">app.rs</span>, <span class="font-mono text-brand-cyan">TE-Core C0-C4</span> sizing, <span class="font-mono text-brand-amber">corridor.kdl</span>, and blackout sims.
@@ -979,6 +1007,165 @@ const {
         var form = document.getElementById('tei-ag-form');
         var input = document.getElementById('tei-ag-input');
         var sendBtn = document.getElementById('tei-ag-send');
+        var callBtn = document.getElementById('tei-ag-call-btn');
+        var callLabel = document.getElementById('tei-ag-call-label');
+        var micBtn = document.getElementById('tei-ag-mic-btn');
+        var camBtn = document.getElementById('tei-ag-cam-btn');
+        var screenBtn = document.getElementById('tei-ag-screen-btn');
+        var toneSel = document.getElementById('tei-ag-tone');
+        var mediaStrip = document.getElementById('tei-ag-media-strip');
+        var videoEl = document.getElementById('tei-ag-video');
+        var waveEl = document.getElementById('tei-ag-wave');
+        var mediaStatus = document.getElementById('tei-ag-media-status');
+        var snapBtn = document.getElementById('tei-ag-snap-btn');
+        var stopSpkBtn = document.getElementById('tei-ag-stop-spk');
+        var teiHist = [];
+
+        var TARGET_RATE = 16000;
+        var audioCtx = null, micStream = null, vidStream = null, vidKind = '';
+        var callOn = false, dictateOn = false, dictateBuf = [], phase = 'idle';
+        var speechBuf = [], preRoll = [], inSpeech = false, silenceMs = 0, noiseFloor = 0.012, lastTtsEnd = 0, activeAudio = null;
+
+        function apiRoot() {
+          return (window.__teiAuth && window.__teiAuth.apiBase) ? window.__teiAuth.apiBase : 'https://studio.thermoedge.ai';
+        }
+        function wsContext() {
+          var ed = document.getElementById('code-editor') || document.querySelector('textarea');
+          return (ed && ed.value) ? String(ed.value).trim().slice(0, 2000) : undefined;
+        }
+        function syncStrip() {
+          var hasAud = callOn || dictateOn, hasVid = Boolean(vidStream);
+          if (mediaStrip) mediaStrip.classList.toggle('hidden', !hasAud && !hasVid);
+          if (videoEl) videoEl.classList.toggle('hidden', !hasVid);
+          if (snapBtn) snapBtn.classList.toggle('hidden', !hasVid);
+        }
+        function stopAudioOut() {
+          if (activeAudio) { try { activeAudio.pause(); } catch (_) {} activeAudio = null; }
+          if (stopSpkBtn) stopSpkBtn.classList.add('hidden');
+          if (phase === 'speaking') { lastTtsEnd = performance.now(); phase = callOn ? 'listening' : 'idle'; }
+        }
+        function teardownMic() {
+          if (micStream) { micStream.getTracks().forEach(function (t) { t.stop(); }); micStream = null; }
+          if (audioCtx) { try { audioCtx.close(); } catch (_) {} audioCtx = null; }
+        }
+        function stopVideo() {
+          if (vidStream) { vidStream.getTracks().forEach(function (t) { t.stop(); }); vidStream = null; }
+          vidKind = '';
+          if (videoEl) videoEl.srcObject = null;
+          if (camBtn) camBtn.textContent = 'Cam';
+          if (screenBtn) screenBtn.textContent = 'Screen';
+          syncStrip();
+        }
+        function stopAllMedia() {
+          callOn = false; dictateOn = false; phase = 'idle'; inSpeech = false; speechBuf = []; preRoll = [];
+          if (callLabel) callLabel.textContent = 'Voice';
+          if (micBtn) micBtn.textContent = 'Mic';
+          stopAudioOut(); teardownMic(); stopVideo();
+        }
+        function captureFrame() {
+          if (!vidStream || !videoEl || videoEl.readyState < 2 || !videoEl.videoWidth) return null;
+          var scale = Math.min(1, 768 / Math.max(videoEl.videoWidth, videoEl.videoHeight));
+          var c = document.createElement('canvas');
+          c.width = Math.max(16, Math.round(videoEl.videoWidth * scale));
+          c.height = Math.max(16, Math.round(videoEl.videoHeight * scale));
+          var ctx = c.getContext('2d'); if (!ctx) return null;
+          ctx.drawImage(videoEl, 0, 0, c.width, c.height);
+          return c.toDataURL('image/jpeg', 0.74);
+        }
+        function drawMiniWave(samples) {
+          if (!waveEl) return;
+          var ctx = waveEl.getContext('2d'); if (!ctx) return;
+          var w = waveEl.width, h = waveEl.height;
+          ctx.fillStyle = '#060911'; ctx.fillRect(0, 0, w, h);
+          ctx.strokeStyle = inSpeech ? '#22D3EE' : '#475569'; ctx.beginPath();
+          var step = Math.max(1, Math.floor(samples.length / w));
+          for (var x = 0; x < w; x++) {
+            var y = h / 2 + (samples[Math.min(samples.length - 1, x * step)] || 0) * h;
+            if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+        function ds16k(f, sr) {
+          if (sr === TARGET_RATE) return f;
+          var ratio = sr / TARGET_RATE, out = new Float32Array(Math.floor(f.length / ratio));
+          for (var i = 0; i < out.length; i++) out[i] = f[Math.min(f.length - 1, Math.floor(i * ratio))];
+          return out;
+        }
+        function wavB64(chunks) {
+          var tot = 0;
+          for (var c = 0; c < chunks.length; c++) tot += chunks[c].length;
+          var pcm = new Int16Array(tot), off = 0;
+          for (var c = 0; c < chunks.length; c++) {
+            for (var i = 0; i < chunks[c].length; i++) {
+              var s = Math.max(-1, Math.min(1, chunks[c][i]));
+              pcm[off++] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+            }
+          }
+          var buf = new ArrayBuffer(44 + pcm.byteLength), dv = new DataView(buf);
+          function ws(p, st) { for (var i = 0; i < st.length; i++) dv.setUint8(p + i, st.charCodeAt(i)); }
+          ws(0, 'RIFF'); dv.setUint32(4, 36 + pcm.byteLength, true);
+          ws(8, 'WAVEfmt '); dv.setUint32(12, 16, true);
+          dv.setUint16(16, 1, true); dv.setUint16(18, 1, true);
+          dv.setUint32(20, TARGET_RATE, true); dv.setUint32(24, TARGET_RATE * 2, true);
+          dv.setUint16(28, 2, true); dv.setUint16(30, 16, true);
+          ws(32, 'data'); dv.setUint32(36, pcm.byteLength, true);
+          new Uint8Array(buf, 44).set(new Uint8Array(pcm.buffer));
+          var b = new Uint8Array(buf), bin = '';
+          for (var i = 0; i < b.length; i += 0x4000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x4000));
+          return btoa(bin);
+        }
+        async function playWav(b64) {
+          if (!b64) return;
+          stopAudioOut();
+          var bin = atob(b64), u8 = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          var url = URL.createObjectURL(new Blob([u8], { type: 'audio/wav' })), aud = new Audio(url);
+          activeAudio = aud; phase = callOn ? 'speaking' : phase;
+          if (stopSpkBtn) stopSpkBtn.classList.remove('hidden');
+          if (mediaStatus && callOn) mediaStatus.textContent = 'Speaking...';
+          aud.onended = aud.onerror = function () {
+            URL.revokeObjectURL(url);
+            if (activeAudio === aud) activeAudio = null;
+            if (stopSpkBtn) stopSpkBtn.classList.add('hidden');
+            lastTtsEnd = performance.now();
+            phase = callOn ? 'listening' : 'idle';
+            if (mediaStatus && callOn) mediaStatus.textContent = 'Listening...';
+          };
+          try { await aud.play(); } catch (_) { aud.onended(); }
+        }
+        async function speakTeiReply(text, btn) {
+          var clean = String(text || '').trim().slice(0, 1500);
+          if (!clean) return;
+          if (btn) btn.textContent = '...';
+          try {
+            var resp = await window.fetch(apiRoot() + '/api/agent/voice/tts', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text: clean, voice_tone: toneSel ? toneSel.value : 'clear' }),
+            });
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            var ab = await resp.arrayBuffer(), u8 = new Uint8Array(ab), bin = '';
+            for (var i = 0; i < u8.length; i += 0x4000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x4000));
+            await playWav(btoa(bin));
+          } catch (_) {} finally { if (btn) btn.textContent = 'Speak'; }
+        }
+        function appendTeiReply(d) {
+          if (!msgs) return;
+          var r = d.receipt || {};
+          var rawTxt = String(d.answer_markdown || d.reply_text || '');
+          var txt = rawTxt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          var pqcInfo = r.pqc_sig_prefix_hex ? (' · ' + String(r.pqc_algorithm || 'ML-DSA-65').split(' ')[0] + ':' + String(r.pqc_sig_prefix_hex).slice(0, 12)) : '';
+          var a = document.createElement('div');
+          a.className = 'rounded-lg border border-brand-cyan/30 bg-white/[0.03] p-3 space-y-1.5';
+          a.innerHTML = '<div class="text-brand-light whitespace-pre-wrap">' + txt + '</div>' +
+            '<div class="pt-1.5 border-t border-brand-border font-mono text-[9.5px] text-brand-amber flex flex-wrap items-center justify-between gap-1">' +
+            '<span>' + String(r.selected_mode || 'VERIFIED') + ' · ' + Number(r.joule_savings_pct || 0).toFixed(1) + '% J saved · sha256:' + String(r.receipt_sha256 || '').slice(0, 10) + pqcInfo + '</span>' +
+            '<button type="button" data-tei-spk class="px-1.5 py-0.5 rounded border border-brand-border text-brand-slate hover:text-brand-cyan cursor-pointer">Speak</button>' +
+            '</div>';
+          var spk = a.querySelector('[data-tei-spk]');
+          if (spk) spk.addEventListener('click', function () { speakTeiReply(rawTxt, spk); });
+          msgs.appendChild(a);
+          msgs.scrollTop = msgs.scrollHeight;
+        }
 
         function openAg(prefill) {
           if (!drawer) return;
@@ -989,10 +1176,141 @@ const {
         }
         function closeAg() {
           if (!drawer) return;
+          stopAllMedia();
           drawer.classList.add('hidden');
           drawer.classList.remove('flex');
         }
         window.__teiOpenStudioAgent = openAg;
+
+        async function ensureMic() {
+          if (micStream && audioCtx) return;
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+          var AC = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AC();
+          var src = audioCtx.createMediaStreamSource(micStream);
+          var hp = audioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 95;
+          var lp = audioCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3600;
+          var proc = audioCtx.createScriptProcessor(2048, 1, 1);
+          var sg = audioCtx.createGain(); sg.gain.value = 0;
+          proc.onaudioprocess = function (ev) {
+            var ds = ds16k(ev.inputBuffer.getChannelData(0), audioCtx.sampleRate);
+            var sum = 0; for (var i = 0; i < ds.length; i++) sum += ds[i] * ds[i];
+            var rms = Math.sqrt(sum / Math.max(1, ds.length));
+            drawMiniWave(ds);
+            if (dictateOn) { dictateBuf.push(ds); return; }
+            if (!callOn || phase === 'speaking' || phase === 'thinking' || (performance.now() - lastTtsEnd) < 450) return;
+            if (!inSpeech) {
+              noiseFloor = Math.max(0.009, Math.min(0.024, noiseFloor * 0.94 + rms * 0.06));
+              preRoll.push(ds); if (preRoll.length > 3) preRoll.shift();
+            }
+            var fMs = (ds.length / TARGET_RATE) * 1000;
+            if (rms >= Math.max(0.016, noiseFloor * 2.6)) {
+              if (!inSpeech) { inSpeech = true; speechBuf = preRoll.slice(); preRoll = []; if (mediaStatus) mediaStatus.textContent = 'Hearing speech...'; }
+              speechBuf.push(ds); silenceMs = 0;
+              if (speechBuf.length * fMs >= 13000) flushTeiCall();
+            } else if (inSpeech) {
+              speechBuf.push(ds); silenceMs += fMs;
+              if (silenceMs >= 760) flushTeiCall();
+            }
+          };
+          src.connect(hp); hp.connect(lp); lp.connect(proc); proc.connect(sg); sg.connect(audioCtx.destination);
+        }
+
+        async function flushTeiCall() {
+          inSpeech = false; silenceMs = 0;
+          var b64 = wavB64(speechBuf); speechBuf = [];
+          phase = 'thinking';
+          if (mediaStatus) mediaStatus.textContent = 'Thinking...';
+          try {
+            var resp = await window.fetch(apiRoot() + '/api/agent/voice/call-turn', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                audio_base64: b64, mime_type: 'audio/wav',
+                voice_tone: toneSel ? toneSel.value : 'clear',
+                history: teiHist.slice(-6),
+                image_data_url: captureFrame() || undefined,
+                workspace_context: wsContext(),
+              }),
+            });
+            var d = await resp.json();
+            if (!d.ok || d.no_speech) { phase = callOn ? 'listening' : 'idle'; if (mediaStatus && callOn) mediaStatus.textContent = 'Listening...'; return; }
+            if (d.transcript && msgs) {
+              var u = document.createElement('div');
+              u.className = 'ml-6 rounded-lg border border-brand-amber/30 bg-brand-amber/10 p-2.5 text-brand-white';
+              u.textContent = d.transcript;
+              msgs.appendChild(u);
+              teiHist.push({ role: 'user', content: d.transcript });
+            }
+            if (d.reply_text) teiHist.push({ role: 'assistant', content: String(d.reply_text).slice(0, 1000) });
+            if (pill && d.receipt) pill.textContent = (d.receipt.selected_mode || 'VOICE') + ' · ' + (d.latency_ms || 0) + ' ms';
+            appendTeiReply(d);
+            if (d.audio_wav_base64) await playWav(d.audio_wav_base64);
+            else { phase = callOn ? 'listening' : 'idle'; if (mediaStatus && callOn) mediaStatus.textContent = 'Listening...'; }
+          } catch (_) { phase = callOn ? 'listening' : 'idle'; }
+        }
+
+        if (callBtn) callBtn.addEventListener('click', async function () {
+          if (callOn) { stopAllMedia(); return; }
+          try {
+            await ensureMic();
+            callOn = true; phase = 'listening';
+            if (callLabel) callLabel.textContent = 'End';
+            if (mediaStatus) mediaStatus.textContent = 'Listening...';
+            syncStrip();
+          } catch (_) { if (mediaStrip) mediaStrip.classList.remove('hidden'); if (mediaStatus) mediaStatus.textContent = 'Mic blocked'; }
+        });
+        if (micBtn) micBtn.addEventListener('click', async function () {
+          if (callOn) stopAllMedia();
+          if (!dictateOn) {
+            try {
+              dictateBuf = []; await ensureMic(); dictateOn = true; micBtn.textContent = 'Send';
+              if (mediaStatus) mediaStatus.textContent = 'Recording...';
+              syncStrip();
+            } catch (_) {}
+          } else {
+            dictateOn = false; micBtn.textContent = '...';
+            var b64 = wavB64(dictateBuf); dictateBuf = []; teardownMic();
+            try {
+              var r = await window.fetch(apiRoot() + '/api/agent/voice/stt', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ audio_base64: b64, mime_type: 'audio/wav', language: 'en' }),
+              });
+              var d = await r.json();
+              if (d.text && d.text.trim() && input) { input.value = d.text.trim(); form?.dispatchEvent(new Event('submit')); }
+            } catch (_) {} finally { micBtn.textContent = 'Mic'; syncStrip(); }
+          }
+        });
+        if (camBtn) camBtn.addEventListener('click', async function () {
+          if (vidKind === 'camera') { stopVideo(); return; }
+          stopVideo();
+          try {
+            vidStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+            vidKind = 'camera'; if (videoEl) videoEl.srcObject = vidStream; camBtn.textContent = 'Off';
+            vidStream.getVideoTracks()[0]?.addEventListener('ended', stopVideo); syncStrip();
+          } catch (_) {}
+        });
+        if (screenBtn) screenBtn.addEventListener('click', async function () {
+          if (vidKind === 'screen') { stopVideo(); return; }
+          stopVideo();
+          try {
+            vidStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+            vidKind = 'screen'; if (videoEl) videoEl.srcObject = vidStream; screenBtn.textContent = 'Off';
+            vidStream.getVideoTracks()[0]?.addEventListener('ended', stopVideo); syncStrip();
+          } catch (_) {}
+        });
+        if (stopSpkBtn) stopSpkBtn.addEventListener('click', stopAudioOut);
+        if (snapBtn) snapBtn.addEventListener('click', async function () {
+          var fr = captureFrame(); if (!fr) return;
+          if (mediaStatus) mediaStatus.textContent = 'Inspecting frame...';
+          try {
+            var r = await window.fetch(apiRoot() + '/api/agent/vision/analyze', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ prompt: (input && input.value.trim()) || 'Inspect this hardware or IDE frame concisely.', image_data_url: fr, workspace_context: wsContext() }),
+            });
+            var d = await r.json(); appendTeiReply(d);
+            if (mediaStatus) mediaStatus.textContent = 'Frame inspected';
+          } catch (_) {}
+        });
 
         if (openBtn) openBtn.addEventListener('click', function () {
           if (drawer && drawer.classList.contains('hidden')) openAg();
@@ -1016,28 +1334,20 @@ const {
             u.className = 'ml-6 rounded-lg border border-brand-amber/30 bg-brand-amber/10 p-2.5 text-brand-white';
             u.textContent = q;
             msgs.appendChild(u);
+            teiHist.push({ role: 'user', content: q });
             if (sendBtn) sendBtn.disabled = true;
             if (pill) pill.textContent = 'Analyzing...';
             try {
-              var base = (window.__teiAuth && window.__teiAuth.apiBase) ? window.__teiAuth.apiBase : '';
-              var resp = await window.fetch(base + '/api/agent/turn', {
+              var resp = await window.fetch(apiRoot() + '/api/agent/turn', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ prompt: q, mode: 'auto' }),
+                body: JSON.stringify({ prompt: q, mode: 'auto', image_data_url: captureFrame() || undefined, workspace_context: wsContext(), history: teiHist.slice(-6) }),
               });
               var d = await resp.json();
               var r = d.receipt || {};
+              if (d.answer_markdown) teiHist.push({ role: 'assistant', content: String(d.answer_markdown).slice(0, 1000) });
               if (pill) pill.textContent = (r.selected_mode || 'OK') + ' · ' + (r.elapsed_us || 0) + ' us';
-              var a = document.createElement('div');
-              a.className = 'rounded-lg border border-brand-cyan/30 bg-white/[0.03] p-3 space-y-1.5';
-              var txt = String(d.answer_markdown || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-              var pqcInfo = r.pqc_sig_prefix_hex ? (' · ' + String(r.pqc_algorithm || 'ML-DSA-65').split(' ')[0] + ':' + String(r.pqc_sig_prefix_hex).slice(0, 12)) : '';
-              a.innerHTML = '<div class="text-brand-light whitespace-pre-wrap">' + txt + '</div>' +
-                '<div class="pt-1.5 border-t border-brand-border font-mono text-[9.5px] text-brand-amber">' +
-                String(r.selected_mode || '') + ' · ' + Number(r.joule_savings_pct || 0).toFixed(1) + '% J saved · sha256:' + String(r.receipt_sha256 || '').slice(0, 10) + pqcInfo +
-                '</div>';
-              msgs.appendChild(a);
-              msgs.scrollTop = msgs.scrollHeight;
+              appendTeiReply(d);
             } catch (err) {
               var eDiv = document.createElement('div');
               eDiv.className = 'text-red-300 font-mono text-xs';
