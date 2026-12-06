@@ -39,6 +39,7 @@ use tracing::info;
 
 mod agent;
 mod auth;
+mod cad_synth;
 mod calib;
 mod corridor;
 mod fleet_twin;
@@ -1684,6 +1685,8 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/api/security/posture", get(auth::get_security_posture))
         .route("/api/models/catalog", get(corridor::get_models_catalog))
+        .route("/api/cad/catalog", get(cad_synth::get_cad_catalog))
+        .route("/api/cad/synthesize", post(cad_synth::post_cad_synthesize))
         .route("/api/corridor/site-physics", post(corridor::post_site_physics))
         .route("/api/orbit/tle-pass", post(corridor::post_orbit_tle_pass))
         .route("/api/agent/models", get(agent::get_agent_models))

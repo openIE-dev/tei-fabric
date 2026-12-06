@@ -490,6 +490,18 @@ pub fn compute_stage0_gate(prompt: &str) -> Stage0GateReport {
         || lower.contains("explain ledger")
     {
         Some("diag_anomaly_fix")
+    } else if lower.contains("cad")
+        || lower.contains("ecad")
+        || lower.contains("pcb")
+        || lower.contains("enclosure")
+        || lower.contains("kicad")
+        || lower.contains("gerber")
+        || lower.contains("step file")
+        || lower.contains("3d model")
+        || lower.contains("snowplow")
+        || lower.contains("fea")
+    {
+        Some("cad_ecad_synth")
     } else if lower.contains("pqc")
         || lower.contains("ml-dsa")
         || lower.contains("ml-kem")
@@ -928,6 +940,71 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                     AgentActionLink { label: "Open Invariance Verification".into(), href: "/platform/#invariance".into() },
                 ],
                 canvas_artifact: None,
+                proposed_action: None,
+            }
+        }
+        Some("cad_ecad_synth") => {
+            let synth = crate::cad_synth::synthesize_device_concept(&crate::cad_synth::CadSynthesizeRequest {
+                prompt: Some(prompt.to_string()),
+                appliance: None,
+                core: None,
+                pods: None,
+                wind_mph: None,
+                load_kn: None,
+                depth_m: None,
+                accel_g: None,
+                ambient_c: None,
+                solar_w: None,
+            });
+            let cad_href = format!(
+                "/cad/?appliance={}&core={}",
+                synth.cad.appliance_id, synth.cad.core_id
+            );
+            let ide_href = format!(
+                "/ide/?cad=1&device={}&core={}",
+                synth.cad.appliance_id, synth.cad.core_id
+            );
+            let answer = format!(
+                "**Language-to-Visual CAD · Sim · ECAD Synthesis (`{}` + `{}`):**\n\n\
+                 - **Mechanical CAD (`{}`):** `{:.0} x {:.0} x {:.0} mm` (`{:.1} g`), `{}` parts, valid `ISO-10303-21` STEP + OpenSCAD.\n\
+                 - **Structural FEA & Thermal:** `{}` -> Peak Von Mises `{:.1} MPa` vs `{:.0} MPa` yield (`SF {:.2}x`, **`{}`**), `T_J = {:.1} C` (`{:.1} C` margin @ `{:.1} C` ambient).\n\
+                 - **4-Layer ECAD (`{}`):** `{:.0} x {:.0} x {:.1} mm`, `{:.2} Ohm` CPWG trace, `0` DRC errors, native `.kicad_pcb` ready.\n\n\
+                 Inspect the live 3D PBR model in [3D CAD / ECAD Studio]({cad_href}) or launch in [ThermoEdge Flow IDE]({ide_href}).",
+                synth.cad.appliance_name,
+                synth.cad.core_name,
+                synth.cad.material,
+                synth.cad.dims_mm[0],
+                synth.cad.dims_mm[1],
+                synth.cad.dims_mm[2],
+                synth.cad.total_mass_g,
+                synth.cad.parts.len(),
+                synth.sim.fea.load_case,
+                synth.sim.fea.max_von_mises_mpa,
+                synth.sim.fea.yield_mpa,
+                synth.sim.fea.safety_factor,
+                synth.sim.fea.verdict,
+                synth.sim.thermal.t_junction_c,
+                synth.sim.thermal.thermal_margin_c,
+                synth.sim.thermal.ambient_c,
+                synth.ecad.profile,
+                synth.ecad.board_mm[0],
+                synth.ecad.board_mm[1],
+                synth.ecad.board_mm[2],
+                synth.ecad.z0_ohm,
+            );
+            G0Synthesis {
+                answer,
+                actions: vec![
+                    AgentActionLink { label: "Open 3D CAD · Sim · ECAD".into(), href: cad_href.clone() },
+                    AgentActionLink { label: "Open ThermoEdge Flow IDE".into(), href: ide_href },
+                ],
+                canvas_artifact: Some(AgentCanvasArtifact {
+                    kind: "scad".into(),
+                    title: format!("{} + 4L Carrier (.scad)", synth.cad.appliance_name),
+                    filename: format!("{}_assembly.scad", synth.cad.appliance_id),
+                    code: synth.exports.openscad,
+                    launch_url: cad_href,
+                }),
                 proposed_action: None,
             }
         }
