@@ -130,7 +130,68 @@ pub struct ApiTokenMeta {
     pub label: String,
     pub token_prefix: String,
     pub token_sha256_hex: String,
+    #[serde(default = "default_pat_role")]
+    pub role: String,
     pub created_at_unix: u64,
+}
+
+fn default_pat_role() -> String {
+    "owner".to_string()
+}
+
+pub fn normalize_rbac_role(raw: Option<&str>) -> Option<&'static str> {
+    match raw.unwrap_or("owner").trim().to_ascii_lowercase().as_str() {
+        "owner" => Some("owner"),
+        "operator" => Some("operator"),
+        "auditor" => Some("auditor"),
+        _ => None,
+    }
+}
+
+fn role_rank(role: &str) -> u8 {
+    match role.trim().to_ascii_lowercase().as_str() {
+        "auditor" => 1,
+        "operator" => 2,
+        "owner" => 3,
+        _ => 1,
+    }
+}
+
+fn min_role_str(a: &str, b: &str) -> String {
+    if role_rank(a) <= role_rank(b) {
+        normalize_rbac_role(Some(a)).unwrap_or("auditor").to_string()
+    } else {
+        normalize_rbac_role(Some(b)).unwrap_or("auditor").to_string()
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OrgMember {
+    pub user_id: String,
+    pub email: String,
+    pub role: String,
+    pub added_at_unix: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OrgAuditEvent {
+    pub timestamp_unix: u64,
+    pub actor_email: String,
+    pub actor_role: String,
+    pub action: String,
+    pub target: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OrgWorkspace {
+    pub id: String,
+    pub name: String,
+    pub owner_id: String,
+    pub created_at_unix: u64,
+    #[serde(default)]
+    pub members: Vec<OrgMember>,
+    #[serde(default)]
+    pub audit_log: Vec<OrgAuditEvent>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -175,6 +236,8 @@ pub struct AuthData {
     pub users: Vec<UserRecord>,
     #[serde(default)]
     pub sessions: Vec<SessionRecord>,
+    #[serde(default)]
+    pub orgs: Vec<OrgWorkspace>,
 }
 
 #[derive(Clone, Debug)]
@@ -247,6 +310,28 @@ impl From<&UserRecord> for PublicUser {
 #[derive(Clone, Debug)]
 pub struct AuthenticatedUser {
     pub user: PublicUser,
+    pub role: String,
+    pub fleet_scope_id: String,
+}
+
+pub fn require_min_role(
+    authed: &AuthenticatedUser,
+    min_role: &str,
+) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
+    if role_rank(&authed.role) >= role_rank(min_role) {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "ok": false,
+                "error": "insufficient_role",
+                "role": authed.role,
+                "required_role": min_role,
+                "message": format!("Role `{}` is not permitted; `{}` role or higher is required.", authed.role, min_role),
+            })),
+        ))
+    }
 }
 
 impl AuthStore {
@@ -299,27 +384,100 @@ impl AuthStore {
     }
 
     fn resolve_token_user(&self, raw_token: &str) -> Option<PublicUser> {
+        self.resolve_auth_context(raw_token, None).map(|ctx| ctx.user)
+    }
+
+    fn resolve_auth_context(&self, raw_token: &str, org_id_hint: Option<&str>) -> Option<AuthenticatedUser> {
         let token_hash = sha256_hex(raw_token.as_bytes());
         let now = now_unix();
         let data = self.data.lock().unwrap();
-        if let Some(sess) = data.sessions.iter().find(|s| {
+        let (user_rec, token_role) = if let Some(sess) = data.sessions.iter().find(|s| {
             s.expires_at_unix > now && ct_eq(s.token_sha256_hex.as_bytes(), token_hash.as_bytes())
         }) {
-            return data
-                .users
-                .iter()
-                .find(|u| u.id == sess.user_id)
-                .map(PublicUser::from);
-        }
-        for u in &data.users {
-            if u.api_tokens
-                .iter()
-                .any(|t| ct_eq(t.token_sha256_hex.as_bytes(), token_hash.as_bytes()))
-            {
-                return Some(PublicUser::from(u));
+            let u = data.users.iter().find(|u| u.id == sess.user_id)?;
+            (u, "owner".to_string())
+        } else {
+            let mut matched = None;
+            for u in &data.users {
+                if let Some(tok) = u
+                    .api_tokens
+                    .iter()
+                    .find(|t| ct_eq(t.token_sha256_hex.as_bytes(), token_hash.as_bytes()))
+                {
+                    let tr = normalize_rbac_role(Some(&tok.role)).unwrap_or("owner").to_string();
+                    matched = Some((u, tr));
+                    break;
+                }
             }
+            matched?
+        };
+
+        let mut fleet_scope_id = user_rec.id.clone();
+        let mut effective_role = token_role.clone();
+        let user_email_low = user_rec.email.trim().to_ascii_lowercase();
+
+        let org_opt = if let Some(hint) = org_id_hint.map(str::trim).filter(|s| !s.is_empty()) {
+            data.orgs.iter().find(|o| {
+                o.id == hint
+                    && (o.owner_id == user_rec.id
+                        || o.members.iter().any(|m| {
+                            m.user_id == user_rec.id || m.email.eq_ignore_ascii_case(&user_email_low)
+                        }))
+            })
+        } else {
+            data.orgs.iter().find(|o| {
+                o.owner_id == user_rec.id
+                    || o.members.iter().any(|m| {
+                        m.user_id == user_rec.id || m.email.eq_ignore_ascii_case(&user_email_low)
+                    })
+            })
+        };
+
+        if let Some(org) = org_opt {
+            fleet_scope_id = org.id.clone();
+            let member_role = if org.owner_id == user_rec.id {
+                "owner"
+            } else {
+                org.members
+                    .iter()
+                    .find(|m| m.user_id == user_rec.id || m.email.eq_ignore_ascii_case(&user_email_low))
+                    .map(|m| m.role.as_str())
+                    .unwrap_or("auditor")
+            };
+            effective_role = min_role_str(member_role, &token_role);
         }
-        None
+
+        Some(AuthenticatedUser {
+            user: PublicUser::from(user_rec),
+            role: effective_role,
+            fleet_scope_id,
+        })
+    }
+
+    pub fn append_audit_event(
+        &self,
+        scope_id: &str,
+        actor_email: &str,
+        actor_role: &str,
+        action: &str,
+        target: &str,
+    ) {
+        let now = now_unix();
+        let mut data = self.data.lock().unwrap();
+        if let Some(org) = data.orgs.iter_mut().find(|o| o.id == scope_id) {
+            org.audit_log.push(OrgAuditEvent {
+                timestamp_unix: now,
+                actor_email: actor_email.to_string(),
+                actor_role: actor_role.to_string(),
+                action: action.to_string(),
+                target: target.to_string(),
+            });
+            if org.audit_log.len() > 200 {
+                let drop_n = org.audit_log.len() - 200;
+                org.audit_log.drain(0..drop_n);
+            }
+            let _ = self.persist_locked(&data);
+        }
     }
 
     pub fn user_claimed_nodes(&self, user_id: &str) -> Vec<serde_json::Value> {
@@ -732,7 +890,12 @@ pub async fn require_auth(
         }
     }
 
-    let Some(user) = state.auth.resolve_token_user(&raw_tok) else {
+    let org_hint = request
+        .headers()
+        .get("x-thermoedge-org")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let Some(ctx_user) = state.auth.resolve_auth_context(&raw_tok, org_hint.as_deref()) else {
         return Err((
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({
@@ -742,7 +905,7 @@ pub async fn require_auth(
             })),
         ));
     };
-    request.extensions_mut().insert(AuthenticatedUser { user });
+    request.extensions_mut().insert(ctx_user);
     Ok(next.run(request).await)
 }
 
@@ -1063,6 +1226,19 @@ pub struct EmailVerifyRequest {
 #[derive(Deserialize)]
 pub struct CreateTokenRequest {
     pub label: String,
+    #[serde(default)]
+    pub role: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct CreateOrgRequest {
+    pub name: String,
+}
+
+#[derive(Deserialize)]
+pub struct UpsertOrgMemberRequest {
+    pub email: String,
+    pub role: String,
 }
 
 #[derive(Deserialize)]
@@ -1109,19 +1285,25 @@ pub async fn get_auth_session(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Json<serde_json::Value> {
-    if let Some(user) = extract_auth_user(&state, &headers) {
-        Json(serde_json::json!({
-            "ok": true,
-            "authenticated": true,
-            "user": user,
-        }))
-    } else {
-        Json(serde_json::json!({
-            "ok": true,
-            "authenticated": false,
-            "user": null,
-        }))
+    let org_hint = headers
+        .get("x-thermoedge-org")
+        .and_then(|v| v.to_str().ok());
+    if let Some((raw, _)) = extract_bearer_or_cookie_with_kind(&headers) {
+        if let Some(ctx) = state.auth.resolve_auth_context(&raw, org_hint) {
+            return Json(serde_json::json!({
+                "ok": true,
+                "authenticated": true,
+                "user": ctx.user,
+                "role": ctx.role,
+                "fleet_scope_id": ctx.fleet_scope_id,
+            }));
+        }
     }
+    Json(serde_json::json!({
+        "ok": true,
+        "authenticated": false,
+        "user": null,
+    }))
 }
 
 /// GET /api/auth/me — strict session endpoint behind `require_auth`.
@@ -1133,6 +1315,8 @@ pub async fn get_auth_me(request: Request) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "ok": true,
         "user": authed.user,
+        "role": authed.role,
+        "fleet_scope_id": authed.fleet_scope_id,
     }))
 }
 
@@ -2043,6 +2227,7 @@ pub async fn list_tokens(State(state): State<AppState>, request: Request) -> Jso
                         "id": t.id,
                         "label": t.label,
                         "token_prefix": t.token_prefix,
+                        "role": t.role,
                         "created_at_unix": t.created_at_unix,
                     })
                 })
@@ -2061,11 +2246,15 @@ pub async fn create_token(
         .await
         .map_err(|_| err_json(StatusCode::BAD_REQUEST, "bad_body", "Invalid request body."))?;
     let req: CreateTokenRequest = serde_json::from_slice(&body_bytes)
-        .map_err(|_| err_json(StatusCode::BAD_REQUEST, "invalid_json", "Expected { label }."))?;
+        .map_err(|_| err_json(StatusCode::BAD_REQUEST, "invalid_json", "Expected { label, role? }."))?;
     let label = req.label.trim().to_string();
     if label.is_empty() {
         return Err(err_json(StatusCode::BAD_REQUEST, "missing_label", "Token label is required."));
     }
+    let Some(role) = normalize_rbac_role(req.role.as_deref()) else {
+        return Err(err_json(StatusCode::BAD_REQUEST, "invalid_role", "Role must be owner, operator, or auditor."));
+    };
+    let role = role.to_string();
 
     let pat_secret = random_hex(32).map_err(|(s, m)| err_json(s, "rng_error", &m))?;
     let id_suffix = random_hex(6).map_err(|(s, m)| err_json(s, "rng_error", &m))?;
@@ -2085,6 +2274,7 @@ pub async fn create_token(
             label: label.clone(),
             token_prefix: prefix.clone(),
             token_sha256_hex: hash_hex,
+            role: role.clone(),
             created_at_unix: now,
         });
         state
@@ -2099,6 +2289,7 @@ pub async fn create_token(
             "id": tok_id,
             "label": label,
             "token_prefix": prefix,
+            "role": role,
             "created_at_unix": now,
             "plaintext_token": raw_token,
         }
@@ -2145,7 +2336,9 @@ pub async fn upsert_project(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let authed = request.extensions().get::<AuthenticatedUser>().unwrap().user.clone();
+    let ctx_auth = request.extensions().get::<AuthenticatedUser>().unwrap().clone();
+    require_min_role(&ctx_auth, "operator")?;
+    let authed = ctx_auth.user.clone();
     let body_bytes = axum::body::to_bytes(request.into_body(), 1024 * 1024)
         .await
         .map_err(|_| err_json(StatusCode::BAD_REQUEST, "bad_body", "Invalid request body."))?;
@@ -2228,7 +2421,9 @@ pub async fn claim_fleet_node(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let authed = request.extensions().get::<AuthenticatedUser>().unwrap().user.clone();
+    let ctx_auth = request.extensions().get::<AuthenticatedUser>().unwrap().clone();
+    require_min_role(&ctx_auth, "operator")?;
+    let authed = ctx_auth.user.clone();
     let body_bytes = axum::body::to_bytes(request.into_body(), 64 * 1024)
         .await
         .map_err(|_| err_json(StatusCode::BAD_REQUEST, "bad_body", "Invalid request body."))?;
@@ -2391,7 +2586,9 @@ pub async fn upsert_portal(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let authed = request.extensions().get::<AuthenticatedUser>().unwrap().user.clone();
+    let ctx_auth = request.extensions().get::<AuthenticatedUser>().unwrap().clone();
+    require_min_role(&ctx_auth, "owner")?;
+    let authed = ctx_auth.user.clone();
     let body_bytes = axum::body::to_bytes(request.into_body(), 128 * 1024)
         .await
         .map_err(|_| err_json(StatusCode::BAD_REQUEST, "bad_body", "Invalid request body."))?;
@@ -3000,7 +3197,9 @@ pub async fn delete_portal(
     Path(id): Path<String>,
     request: Request,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let authed = request.extensions().get::<AuthenticatedUser>().unwrap().user.clone();
+    let ctx_auth = request.extensions().get::<AuthenticatedUser>().unwrap().clone();
+    require_min_role(&ctx_auth, "owner")?;
+    let authed = ctx_auth.user.clone();
     let mut data = state.auth.data.lock().unwrap();
     let Some(u) = data.users.iter_mut().find(|u| u.id == authed.id) else {
         return Err(err_json(StatusCode::UNAUTHORIZED, "user_not_found", "Account not found."));
@@ -3015,6 +3214,172 @@ pub async fn delete_portal(
         .persist_locked(&data)
         .map_err(|(st, msg)| err_json(st, "persist_failed", &msg))?;
     Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+// ── Multi-User Organization Workspaces & RBAC ─────────────────────────────────
+
+fn org_member_role(org: &OrgWorkspace, user: &PublicUser) -> Option<String> {
+    if org.owner_id == user.id {
+        return Some("owner".to_string());
+    }
+    org.members
+        .iter()
+        .find(|m| m.user_id == user.id || m.email.eq_ignore_ascii_case(&user.email))
+        .map(|m| m.role.clone())
+}
+
+pub async fn list_orgs(State(state): State<AppState>, request: Request) -> Json<serde_json::Value> {
+    let ctx = request.extensions().get::<AuthenticatedUser>().unwrap().clone();
+    let data = state.auth.data.lock().unwrap();
+    let orgs: Vec<serde_json::Value> = data
+        .orgs
+        .iter()
+        .filter_map(|o| {
+            let mrole = org_member_role(o, &ctx.user)?;
+            let eff = min_role_str(&mrole, &ctx.role);
+            Some(serde_json::json!({
+                "id": o.id,
+                "name": o.name,
+                "owner_id": o.owner_id,
+                "my_role": eff,
+                "members": o.members,
+                "audit_log": o.audit_log.iter().rev().take(25).cloned().collect::<Vec<_>>(),
+                "created_at_unix": o.created_at_unix,
+            }))
+        })
+        .collect();
+    Json(serde_json::json!({ "ok": true, "orgs": orgs }))
+}
+
+pub async fn create_org(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let ctx = request.extensions().get::<AuthenticatedUser>().unwrap().clone();
+    require_min_role(&ctx, "owner")?;
+    let bytes = axum::body::to_bytes(request.into_body(), 32 * 1024)
+        .await
+        .map_err(|_| err_json(StatusCode::BAD_REQUEST, "bad_body", "Invalid request body."))?;
+    let req: CreateOrgRequest = serde_json::from_slice(&bytes)
+        .map_err(|_| err_json(StatusCode::BAD_REQUEST, "invalid_json", "Expected { name }."))?;
+    let name = req.name.trim().to_string();
+    if name.is_empty() {
+        return Err(err_json(StatusCode::BAD_REQUEST, "missing_name", "Organization name is required."));
+    }
+    let suffix = random_hex(6).map_err(|(s, m)| err_json(s, "rng_error", &m))?;
+    let now = now_unix();
+    let org = OrgWorkspace {
+        id: format!("org_{suffix}"),
+        name,
+        owner_id: ctx.user.id.clone(),
+        created_at_unix: now,
+        members: vec![OrgMember {
+            user_id: ctx.user.id.clone(),
+            email: ctx.user.email.clone(),
+            role: "owner".to_string(),
+            added_at_unix: now,
+        }],
+        audit_log: vec![OrgAuditEvent {
+            timestamp_unix: now,
+            actor_email: ctx.user.email.clone(),
+            actor_role: "owner".to_string(),
+            action: "org.created".to_string(),
+            target: format!("org_{suffix}"),
+        }],
+    };
+    let mut data = state.auth.data.lock().unwrap();
+    data.orgs.push(org.clone());
+    state
+        .auth
+        .persist_locked(&data)
+        .map_err(|(st, msg)| err_json(st, "persist_failed", &msg))?;
+    Ok(Json(serde_json::json!({ "ok": true, "org": org })))
+}
+
+pub async fn upsert_org_member(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let ctx = request.extensions().get::<AuthenticatedUser>().unwrap().clone();
+    require_min_role(&ctx, "owner")?;
+    let bytes = axum::body::to_bytes(request.into_body(), 32 * 1024)
+        .await
+        .map_err(|_| err_json(StatusCode::BAD_REQUEST, "bad_body", "Invalid request body."))?;
+    let req: UpsertOrgMemberRequest = serde_json::from_slice(&bytes)
+        .map_err(|_| err_json(StatusCode::BAD_REQUEST, "invalid_json", "Expected { email, role }."))?;
+    let email = req.email.trim().to_ascii_lowercase();
+    if !is_valid_email(&email) {
+        return Err(err_json(StatusCode::BAD_REQUEST, "invalid_email", "Valid member email is required."));
+    }
+    let Some(role) = normalize_rbac_role(Some(&req.role)) else {
+        return Err(err_json(StatusCode::BAD_REQUEST, "invalid_role", "Role must be owner, operator, or auditor."));
+    };
+    let role = role.to_string();
+    let now = now_unix();
+
+    let mut data = state.auth.data.lock().unwrap();
+    let existing_uid = data
+        .users
+        .iter()
+        .find(|u| u.email.eq_ignore_ascii_case(&email))
+        .map(|u| u.id.clone())
+        .unwrap_or_default();
+    let Some(org) = data.orgs.iter_mut().find(|o| o.id == id) else {
+        return Err(err_json(StatusCode::NOT_FOUND, "org_not_found", "Organization workspace not found."));
+    };
+    if org_member_role(org, &ctx.user).as_deref() != Some("owner") {
+        return Err(err_json(StatusCode::FORBIDDEN, "insufficient_role", "Only org owners can manage members."));
+    }
+    if let Some(m) = org.members.iter_mut().find(|m| m.email.eq_ignore_ascii_case(&email)) {
+        m.role = role.clone();
+        if m.user_id.is_empty() && !existing_uid.is_empty() {
+            m.user_id = existing_uid;
+        }
+    } else {
+        org.members.push(OrgMember {
+            user_id: existing_uid,
+            email: email.clone(),
+            role: role.clone(),
+            added_at_unix: now,
+        });
+    }
+    org.audit_log.push(OrgAuditEvent {
+        timestamp_unix: now,
+        actor_email: ctx.user.email.clone(),
+        actor_role: ctx.role.clone(),
+        action: "member.upserted".to_string(),
+        target: format!("{email}:{role}"),
+    });
+    let out_org = org.clone();
+    state
+        .auth
+        .persist_locked(&data)
+        .map_err(|(st, msg)| err_json(st, "persist_failed", &msg))?;
+    Ok(Json(serde_json::json!({ "ok": true, "org": out_org })))
+}
+
+pub async fn get_org_audit(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let ctx = request.extensions().get::<AuthenticatedUser>().unwrap().clone();
+    let data = state.auth.data.lock().unwrap();
+    let Some(org) = data.orgs.iter().find(|o| o.id == id) else {
+        return Err(err_json(StatusCode::NOT_FOUND, "org_not_found", "Organization workspace not found."));
+    };
+    let Some(mrole) = org_member_role(org, &ctx.user) else {
+        return Err(err_json(StatusCode::FORBIDDEN, "forbidden", "Not a member of this organization."));
+    };
+    let eff = min_role_str(&mrole, &ctx.role);
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "org_id": org.id,
+        "name": org.name,
+        "my_role": eff,
+        "audit_log": org.audit_log.iter().rev().take(50).cloned().collect::<Vec<_>>(),
+    })))
 }
 
 #[cfg(test)]
@@ -3440,6 +3805,7 @@ mod tests {
         let dev_code = em_json["dev_code"].as_str().unwrap();
 
         let em_ver = app
+            .clone()
             .oneshot(
                 HttpRequest::builder()
                     .method(Method::POST)
@@ -3453,5 +3819,125 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(em_ver.status(), StatusCode::OK);
+
+        // 6. Multi-User Organization Workspace & Scoped RBAC enforcement (Owner > Operator > Auditor)
+        let mk_org = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::POST)
+                    .uri("/api/orgs")
+                    .header("authorization", format!("Bearer {tok2}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"name":"Caltrans District 5"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(mk_org.status(), StatusCode::OK);
+        let org_v: serde_json::Value =
+            serde_json::from_slice(&axum::body::to_bytes(mk_org.into_body(), usize::MAX).await.unwrap()).unwrap();
+        let org_id = org_v["org"]["id"].as_str().unwrap().to_string();
+
+        let mk_pat = |role: &'static str| {
+            let app_c = app.clone();
+            let t_owner = tok2.clone();
+            async move {
+                let r = app_c
+                    .oneshot(
+                        HttpRequest::builder()
+                            .method(Method::POST)
+                            .uri("/api/auth/tokens")
+                            .header("authorization", format!("Bearer {t_owner}"))
+                            .header("content-type", "application/json")
+                            .body(Body::from(serde_json::json!({ "label": role, "role": role }).to_string()))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(r.status(), StatusCode::OK);
+                let v: serde_json::Value =
+                    serde_json::from_slice(&axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap()).unwrap();
+                v["token"]["plaintext_token"].as_str().unwrap().to_string()
+            }
+        };
+        let pat_op = mk_pat("operator").await;
+        let pat_aud = mk_pat("auditor").await;
+
+        // Auditor: GET /api/fleet/twin -> 200; POST /api/fleet/ingest -> 403; POST /api/fleet/ota -> 403
+        let aud_get = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/fleet/twin")
+                    .header("authorization", format!("Bearer {pat_aud}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(aud_get.status(), StatusCode::OK);
+
+        let aud_ing = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::POST)
+                    .uri("/api/fleet/ingest")
+                    .header("authorization", format!("Bearer {pat_aud}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"node_id":"rbac-test"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(aud_ing.status(), StatusCode::FORBIDDEN);
+
+        // Operator: POST /api/fleet/ingest -> 200; POST /api/fleet/ota -> 403
+        let op_ing = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::POST)
+                    .uri("/api/fleet/ingest")
+                    .header("authorization", format!("Bearer {pat_op}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"node_id":"rbac-test","soc_pct":90.0}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(op_ing.status(), StatusCode::OK);
+
+        let op_ota = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::POST)
+                    .uri("/api/fleet/ota")
+                    .header("authorization", format!("Bearer {pat_op}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"target_version":"v2.5","brick_id":"ice_fog_v2x"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(op_ota.status(), StatusCode::FORBIDDEN);
+
+        // Audit log readable by auditor & records org.created + fleet.ingest
+        let aud_log = app
+            .oneshot(
+                HttpRequest::builder()
+                    .uri(format!("/api/orgs/{org_id}/audit"))
+                    .header("authorization", format!("Bearer {pat_aud}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(aud_log.status(), StatusCode::OK);
+        let log_v: serde_json::Value =
+            serde_json::from_slice(&axum::body::to_bytes(aud_log.into_body(), usize::MAX).await.unwrap()).unwrap();
+        assert!(log_v["audit_log"].as_array().unwrap().len() >= 2);
     }
 }

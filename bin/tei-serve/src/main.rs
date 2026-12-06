@@ -1587,6 +1587,7 @@ pub(crate) fn build_router(state: AppState) -> Router {
             HeaderName::from_static("x-chunk-index"),
             HeaderName::from_static("x-chunk-total"),
             HeaderName::from_static("x-thermoedge-webhook-secret"),
+            HeaderName::from_static("x-thermoedge-org"),
         ])
         .expose_headers([
             HeaderName::from_static("x-thermoedge-voice"),
@@ -1610,6 +1611,9 @@ pub(crate) fn build_router(state: AppState) -> Router {
             get(auth::list_tokens).post(auth::create_token),
         )
         .route("/api/auth/tokens/{id}", delete(auth::delete_token))
+        .route("/api/orgs", get(auth::list_orgs).post(auth::create_org))
+        .route("/api/orgs/{id}/members", post(auth::upsert_org_member))
+        .route("/api/orgs/{id}/audit", get(auth::get_org_audit))
         .route(
             "/api/portals",
             get(auth::list_portals).post(auth::upsert_portal),
@@ -1680,6 +1684,8 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/api/security/posture", get(auth::get_security_posture))
         .route("/api/models/catalog", get(corridor::get_models_catalog))
+        .route("/api/corridor/site-physics", post(corridor::post_site_physics))
+        .route("/api/orbit/tle-pass", post(corridor::post_orbit_tle_pass))
         .route("/api/agent/models", get(agent::get_agent_models))
         .route("/api/agent/v1/models", get(agent::get_agent_models))
         .route("/api/agent/gate", post(agent::post_agent_gate))

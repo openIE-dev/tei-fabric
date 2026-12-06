@@ -603,13 +603,15 @@ fn xml_esc(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// GET /api/fleet/twin — authenticated user's persisted Cloud Fleet Twin.
+/// GET /api/fleet/twin — authenticated workspace's persisted Cloud Fleet Twin.
 pub async fn get_fleet_twin(State(state): State<AppState>, request: Request) -> Json<serde_json::Value> {
-    let authed = request.extensions().get::<AuthenticatedUser>().unwrap().user.clone();
-    let twin = state.fleet_twins.snapshot_for_user(&authed.id);
+    let authed = request.extensions().get::<AuthenticatedUser>().unwrap().clone();
+    let twin = state.fleet_twins.snapshot_for_user(&authed.fleet_scope_id);
     let live_count = twin.nodes.iter().filter(|n| n.source == "live").count();
     Json(serde_json::json!({
         "ok": true,
+        "scope_id": authed.fleet_scope_id,
+        "role": authed.role,
         "merkle_root": twin.merkle_root,
         "live_node_count": live_count,
         "nodes": twin.nodes,
@@ -618,36 +620,54 @@ pub async fn get_fleet_twin(State(state): State<AppState>, request: Request) -> 
     }))
 }
 
-/// POST /api/fleet/ingest — ingest telemetry JSON or 32B/48B/164B wire hex into user's Cloud Twin.
+/// POST /api/fleet/ingest — ingest telemetry JSON or wire hex into workspace Cloud Twin (operator+).
 pub async fn post_fleet_ingest(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let authed = request.extensions().get::<AuthenticatedUser>().unwrap().user.clone();
+    let authed = request.extensions().get::<AuthenticatedUser>().unwrap().clone();
+    crate::auth::require_min_role(&authed, "operator")?;
     let bytes = axum::body::to_bytes(request.into_body(), 256 * 1024)
         .await
         .map_err(|_| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "ok": false, "error": "invalid_body" }))))?;
     let req: FleetIngestReq = serde_json::from_slice(&bytes)
         .map_err(|_| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "ok": false, "error": "invalid_json" }))))?;
-    ingest_for_user(&state.fleet_twins, &authed.id, req)
-        .map(Json)
-        .map_err(|(st, msg)| (st, Json(serde_json::json!({ "ok": false, "error": msg }))))
+    let node_hint = req.node_id.clone().unwrap_or_else(|| "edge-node".to_string());
+    let res = ingest_for_user(&state.fleet_twins, &authed.fleet_scope_id, req)
+        .map_err(|(st, msg)| (st, Json(serde_json::json!({ "ok": false, "error": msg }))))?;
+    state.auth.append_audit_event(
+        &authed.fleet_scope_id,
+        &authed.user.email,
+        &authed.role,
+        "fleet.ingest",
+        res.get("node_id").and_then(|v| v.as_str()).unwrap_or(&node_hint),
+    );
+    Ok(Json(res))
 }
 
-/// POST /api/fleet/ota — stage battery- and Lyapunov-guarded OTA update on user's Cloud Twin.
+/// POST /api/fleet/ota — stage battery- and Lyapunov-guarded OTA update on workspace Cloud Twin (owner only).
 pub async fn post_fleet_ota(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let authed = request.extensions().get::<AuthenticatedUser>().unwrap().user.clone();
+    let authed = request.extensions().get::<AuthenticatedUser>().unwrap().clone();
+    crate::auth::require_min_role(&authed, "owner")?;
     let bytes = axum::body::to_bytes(request.into_body(), 64 * 1024)
         .await
         .map_err(|_| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "ok": false, "error": "invalid_body" }))))?;
     let req: FleetOtaReq = serde_json::from_slice(&bytes)
         .map_err(|_| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "ok": false, "error": "invalid_json" }))))?;
-    stage_ota_for_user(&state.fleet_twins, &authed.id, req)
-        .map(Json)
-        .map_err(|(st, msg)| (st, Json(serde_json::json!({ "ok": false, "error": msg }))))
+    let brick_hint = format!("{}:{}", req.target_version, req.brick_id);
+    let res = stage_ota_for_user(&state.fleet_twins, &authed.fleet_scope_id, req)
+        .map_err(|(st, msg)| (st, Json(serde_json::json!({ "ok": false, "error": msg }))))?;
+    state.auth.append_audit_event(
+        &authed.fleet_scope_id,
+        &authed.user.email,
+        &authed.role,
+        "fleet.ota",
+        &brick_hint,
+    );
+    Ok(Json(res))
 }
 
 /// GET /api/fleet/export?format=mcap|cot|geojson|otlp — download live Cloud Fleet Twin export.
@@ -656,8 +676,8 @@ pub async fn get_fleet_export(
     Query(q): Query<ExportQuery>,
     request: Request,
 ) -> Response {
-    let authed = request.extensions().get::<AuthenticatedUser>().unwrap().user.clone();
-    let twin = state.fleet_twins.snapshot_for_user(&authed.id);
+    let authed = request.extensions().get::<AuthenticatedUser>().unwrap().clone();
+    let twin = state.fleet_twins.snapshot_for_user(&authed.fleet_scope_id);
     let fmt = q.format.as_deref().unwrap_or("mcap").trim().to_ascii_lowercase();
     match fmt.as_str() {
         "cot" | "xml" => {

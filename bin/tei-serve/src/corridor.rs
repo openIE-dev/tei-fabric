@@ -1385,4 +1385,298 @@ mod tests {
         assert!(bad.diagnostics.iter().any(|d| d.contains("E0406")));
         assert!(bad.diagnostics.iter().any(|d| d.contains("E0407")));
     }
+
+    #[test]
+    fn site_physics_and_tle_pass_solvers_are_accurate() {
+        let phy = compute_site_physics(&SitePhysicsRequest {
+            lat_a: 39.32,
+            lon_a: -120.33,
+            alt_a_m: 2150.0,
+            lat_b: 39.34,
+            lon_b: -120.28,
+            alt_b_m: 1920.0,
+            freq_mhz: 915.0,
+            terrain_profile: Some("sierra_ridge".into()),
+            mid_obstacle_m: Some(12.0),
+            load_mw: Some(450.0),
+        });
+        assert!(phy.distance_km > 4.0 && phy.distance_km < 6.5);
+        assert!(phy.fresnel_f1_m > 15.0);
+        assert!(phy.solstice_psh_hours > 0.5 && phy.solstice_psh_hours < 5.0);
+        assert!(phy.recommended_lto_wh > 30.0);
+
+        let l1 = "1 25544U 98067A   26340.50000000  .00012000  00000-0  21000-3 0  9999";
+        let l2 = "2 25544  51.6416  15.2000 0004500  85.1000 274.9000 15.49810000123451";
+        assert!(tle_checksum_valid(l1));
+        assert!(tle_checksum_valid(l2));
+        let leo = compute_tle_pass(&TlePassRequest {
+            name: Some("LEO-ISS".into()),
+            line1: l1.to_string(),
+            line2: l2.to_string(),
+            gs_lat_deg: Some(34.42),
+            gs_lon_deg: Some(-119.70),
+            rf_freq_mhz: Some(915.0),
+        })
+        .expect("valid TLE");
+        assert!(leo.altitude_km > 380.0 && leo.altitude_km < 460.0);
+        assert!(leo.doppler_khz_rf > 18.0 && leo.doppler_khz_rf < 26.0);
+        assert!(leo.hex_tile_radiative_w > 10.0);
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SitePhysicsRequest {
+    pub lat_a: f64,
+    pub lon_a: f64,
+    pub alt_a_m: f64,
+    pub lat_b: f64,
+    pub lon_b: f64,
+    pub alt_b_m: f64,
+    pub freq_mhz: f64,
+    #[serde(default)]
+    pub terrain_profile: Option<String>,
+    #[serde(default)]
+    pub mid_obstacle_m: Option<f64>,
+    #[serde(default)]
+    pub load_mw: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct SitePhysicsReport {
+    pub ok: bool,
+    pub distance_km: f64,
+    pub earth_bulge_m: f64,
+    pub fresnel_f1_m: f64,
+    pub clearance_m: f64,
+    pub clearance_ratio: f64,
+    pub fresnel_nu: f64,
+    pub diffraction_loss_db: f64,
+    pub fspl_db: f64,
+    pub total_path_loss_db: f64,
+    pub terrain_profile: String,
+    pub solstice_day_hours: f64,
+    pub solstice_psh_hours: f64,
+    pub recommended_solar_w: f64,
+    pub recommended_lto_wh: f64,
+}
+
+pub fn compute_site_physics(req: &SitePhysicsRequest) -> SitePhysicsReport {
+    let profile = req
+        .terrain_profile
+        .as_deref()
+        .unwrap_or("sierra_ridge")
+        .to_string();
+    let r_earth_m = 6_371_000.0_f64;
+    let dlat = (req.lat_b - req.lat_a).to_radians();
+    let dlon = (req.lon_b - req.lon_a).to_radians();
+    let la1 = req.lat_a.to_radians();
+    let la2 = req.lat_b.to_radians();
+    let a = (dlat * 0.5).sin().powi(2) + la1.cos() * la2.cos() * (dlon * 0.5).sin().powi(2);
+    let c = 2.0 * a.sqrt().atan2((1.0 - a).max(0.0).sqrt());
+    let dist_m = (r_earth_m * c).max(100.0);
+    let dist_km = dist_m / 1000.0;
+    let d1_km = dist_km * 0.5;
+    let d2_km = dist_km * 0.5;
+    let freq_ghz = (req.freq_mhz / 1000.0).max(0.1);
+
+    // Effective k=4/3 Earth bulge and 1st Fresnel zone radius at midpoint
+    let k_eff = 4.0 / 3.0;
+    let earth_bulge_m = (d1_km * d2_km) / (2.0 * k_eff * 6371.0) * 1000.0;
+    let fresnel_f1_m = 17.32 * ((d1_km * d2_km) / (freq_ghz * dist_km)).sqrt();
+
+    let default_obs = match profile.as_str() {
+        "sierra_ridge" => 18.0,
+        "coastal_bluff" => 9.5,
+        "arctic_tundra" => 3.5,
+        _ => 4.0,
+    };
+    let obs_m = req.mid_obstacle_m.unwrap_or(default_obs);
+    let los_mid_m = 0.5 * (req.alt_a_m + req.alt_b_m);
+    // Relative clearance above mid-path obstacle including k=4/3 Earth curvature bulge
+    let raw_clear_m = (los_mid_m - (req.alt_a_m.min(req.alt_b_m) + obs_m + earth_bulge_m))
+        .max(-fresnel_f1_m);
+    let clearance_ratio = raw_clear_m / fresnel_f1_m.max(0.1);
+
+    let lambda_m = 299_792_458.0 / (req.freq_mhz.max(10.0) * 1_000_000.0);
+    let h_diff = -raw_clear_m;
+    let nu = h_diff * (2.0 * (1.0 / (d1_km * 1000.0) + 1.0 / (d2_km * 1000.0)) / lambda_m).sqrt();
+    let diffraction_loss_db = if nu <= -0.78 {
+        0.0
+    } else {
+        (6.9 + 20.0 * (((nu - 0.1).powi(2) + 1.0).sqrt() + nu - 0.1).log10()).max(0.0)
+    };
+    let fspl_db = 32.44 + 20.0 * dist_km.log10() + 20.0 * req.freq_mhz.max(10.0).log10();
+
+    // Winter solstice peak-sun-hours model at corridor mean latitude
+    let abs_lat_deg = (0.5 * (req.lat_a + req.lat_b)).abs().clamp(0.0, 75.0);
+    let lat_rad = abs_lat_deg.to_radians();
+    let dec_rad = (-23.44_f64).to_radians();
+    let cos_ha = (-lat_rad.tan() * dec_rad.tan()).clamp(-0.98, 0.98);
+    let day_hours = (2.0 * cos_ha.acos() * 12.0 / std::f64::consts::PI).clamp(1.0, 12.0);
+    let noon_elev_sin = (lat_rad.sin() * dec_rad.sin() + lat_rad.cos() * dec_rad.cos()).clamp(0.06, 1.0);
+    let cloud_factor = match profile.as_str() {
+        "coastal_bluff" => 0.62,
+        "sierra_ridge" => 0.72,
+        "arctic_tundra" => 0.48,
+        _ => 0.76,
+    };
+    let solstice_psh_hours = (day_hours * noon_elev_sin * 0.75 * cloud_factor).max(0.55);
+    let load_w = (req.load_mw.unwrap_or(450.0).max(50.0)) / 1000.0;
+    let recommended_lto_wh = load_w * 72.0 / 0.85;
+    let recommended_solar_w = (load_w * 24.0 * 1.35) / solstice_psh_hours;
+
+    SitePhysicsReport {
+        ok: true,
+        distance_km: (dist_km * 1000.0).round() / 1000.0,
+        earth_bulge_m: (earth_bulge_m * 100.0).round() / 100.0,
+        fresnel_f1_m: (fresnel_f1_m * 100.0).round() / 100.0,
+        clearance_m: (raw_clear_m * 100.0).round() / 100.0,
+        clearance_ratio: (clearance_ratio * 1000.0).round() / 1000.0,
+        fresnel_nu: (nu * 1000.0).round() / 1000.0,
+        diffraction_loss_db: (diffraction_loss_db * 100.0).round() / 100.0,
+        fspl_db: (fspl_db * 100.0).round() / 100.0,
+        total_path_loss_db: ((fspl_db + diffraction_loss_db) * 100.0).round() / 100.0,
+        terrain_profile: profile,
+        solstice_day_hours: (day_hours * 100.0).round() / 100.0,
+        solstice_psh_hours: (solstice_psh_hours * 100.0).round() / 100.0,
+        recommended_solar_w: (recommended_solar_w * 10.0).round() / 10.0,
+        recommended_lto_wh: (recommended_lto_wh * 10.0).round() / 10.0,
+    }
+}
+
+pub async fn post_site_physics(
+    Json(req): Json<SitePhysicsRequest>,
+) -> Json<SitePhysicsReport> {
+    Json(compute_site_physics(&req))
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct TlePassRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    pub line1: String,
+    pub line2: String,
+    #[serde(default)]
+    pub gs_lat_deg: Option<f64>,
+    #[serde(default)]
+    pub gs_lon_deg: Option<f64>,
+    #[serde(default)]
+    pub rf_freq_mhz: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TlePassReport {
+    pub ok: bool,
+    pub name: String,
+    pub checksum_valid: bool,
+    pub norad_cat_id: String,
+    pub inclination_deg: f64,
+    pub eccentricity: f64,
+    pub mean_motion_rev_day: f64,
+    pub period_min: f64,
+    pub semi_major_axis_km: f64,
+    pub altitude_km: f64,
+    pub orbital_vel_kms: f64,
+    pub j2_raan_precession_deg_day: f64,
+    pub eclipse_fraction_pct: f64,
+    pub max_contact_window_min: f64,
+    pub doppler_khz_rf: f64,
+    pub doppler_khz_ka: f64,
+    pub hex_tile_radiative_w: f64,
+}
+
+fn tle_checksum_valid(line: &str) -> bool {
+    let b = line.trim().as_bytes();
+    if b.len() < 69 {
+        return false;
+    }
+    let Some(expected) = (b[68] as char).to_digit(10) else {
+        return false;
+    };
+    let mut sum = 0u32;
+    for &ch in &b[..68] {
+        if ch.is_ascii_digit() {
+            sum += (ch - b'0') as u32;
+        } else if ch == b'-' {
+            sum += 1;
+        }
+    }
+    (sum % 10) == expected
+}
+
+pub fn compute_tle_pass(req: &TlePassRequest) -> Result<TlePassReport, String> {
+    let l1 = req.line1.trim();
+    let l2 = req.line2.trim();
+    if !l1.starts_with('1') || !l2.starts_with('2') || l1.len() < 69 || l2.len() < 69 {
+        return Err("Expected standard 69-character NORAD TLE lines 1 and 2".into());
+    }
+    let csum_ok = tle_checksum_valid(l1) && tle_checksum_valid(l2);
+    let norad_cat_id = l2.get(2..7).unwrap_or("00000").trim().to_string();
+    let inc_deg: f64 = l2.get(8..16).unwrap_or("0").trim().parse().unwrap_or(53.0);
+    let ecc_str = l2.get(26..33).unwrap_or("0001000").trim();
+    let ecc: f64 = format!("0.{ecc_str}").parse().unwrap_or(0.0001);
+    let mm_rev_day: f64 = l2.get(52..63).unwrap_or("15.0").trim().parse::<f64>().unwrap_or(15.0).max(0.2);
+
+    let mu = 398_600.4418_f64; // km^3 / s^2
+    let r_e = 6378.137_f64;
+    let n_rad_s = mm_rev_day * 2.0 * std::f64::consts::PI / 86400.0;
+    let a_km = (mu / (n_rad_s * n_rad_s)).cbrt();
+    let alt_km = (a_km - r_e).max(120.0);
+    let period_min = 1440.0 / mm_rev_day;
+    let vel_kms = (mu / a_km).sqrt();
+
+    let j2 = 1.082_626_68e-3_f64;
+    let j2_precession_deg_day =
+        -1.5 * n_rad_s * j2 * (r_e / a_km).powi(2) * inc_deg.to_radians().cos() / (1.0 - ecc * ecc).powi(2)
+            * 86400.0
+            * (180.0 / std::f64::consts::PI);
+
+    let sin_rho = (r_e / a_km).clamp(0.05, 0.99);
+    let eclipse_frac = (sin_rho.asin() / std::f64::consts::PI).clamp(0.0, 0.42);
+    let elev_min_rad = 10.0_f64.to_radians();
+    let earth_central_rad = ((r_e / a_km) * elev_min_rad.cos()).acos() - elev_min_rad;
+    let contact_min = (period_min * (earth_central_rad / std::f64::consts::PI)).clamp(1.0, period_min);
+
+    let rf_mhz = req.rf_freq_mhz.unwrap_or(915.0).max(10.0);
+    let max_radial_v_kms = vel_kms * sin_rho * elev_min_rad.cos();
+    let c_kms = 299_792.458_f64;
+    let doppler_khz_rf = (max_radial_v_kms / c_kms) * rf_mhz * 1000.0;
+    let doppler_khz_ka = (max_radial_v_kms / c_kms) * 26_000.0 * 1000.0;
+
+    // 0.48 m hex-tile two-sided Stefan-Boltzmann radiative balance (T_op = 320 K, eps=0.88, A_total ~ 0.31 m^2)
+    let sigma = 5.670_374e-8_f64;
+    let area_2s = 0.312_f64;
+    let q_rad_w = 0.88 * sigma * area_2s * (320.0_f64.powi(4) - 210.0_f64.powi(4)) * (1.0 - 0.15 * (1.0 - eclipse_frac));
+
+    let _gs = (req.gs_lat_deg.unwrap_or(34.42), req.gs_lon_deg.unwrap_or(-119.70));
+    Ok(TlePassReport {
+        ok: true,
+        name: req.name.clone().unwrap_or_else(|| format!("NORAD-{norad_cat_id}")),
+        checksum_valid: csum_ok,
+        norad_cat_id,
+        inclination_deg: (inc_deg * 10000.0).round() / 10000.0,
+        eccentricity: ecc,
+        mean_motion_rev_day: mm_rev_day,
+        period_min: (period_min * 100.0).round() / 100.0,
+        semi_major_axis_km: (a_km * 100.0).round() / 100.0,
+        altitude_km: (alt_km * 100.0).round() / 100.0,
+        orbital_vel_kms: (vel_kms * 1000.0).round() / 1000.0,
+        j2_raan_precession_deg_day: (j2_precession_deg_day * 10000.0).round() / 10000.0,
+        eclipse_fraction_pct: (eclipse_frac * 10000.0).round() / 100.0,
+        max_contact_window_min: (contact_min * 100.0).round() / 100.0,
+        doppler_khz_rf: (doppler_khz_rf * 100.0).round() / 100.0,
+        doppler_khz_ka: (doppler_khz_ka * 100.0).round() / 100.0,
+        hex_tile_radiative_w: (q_rad_w * 100.0).round() / 100.0,
+    })
+}
+
+pub async fn post_orbit_tle_pass(
+    Json(req): Json<TlePassRequest>,
+) -> Result<Json<TlePassReport>, (axum::http::StatusCode, Json<serde_json::Value>)> {
+    compute_tle_pass(&req).map(Json).map_err(|e| {
+        (
+            axum::http::StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": e })),
+        )
+    })
 }
