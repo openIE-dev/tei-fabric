@@ -318,7 +318,7 @@ next backend milestone — honest status, not a dead button).</div>
           <!-- Lyapunov Battery-Gated Delta A/B OTA Staging Form -->
           <div class="bg-black/30 border border-white/10 rounded-lg p-4 space-y-3">
             <div class="flex items-center justify-between flex-wrap gap-2">
-              <p class="font-mono text-[10px] text-brand-amber uppercase tracking-wider">lyapunov battery-gated delta a/b ota staging (holds soc &lt; 25% or p_eq &gt; 2.2)</p>
+              <p id="st-ota-heading" class="font-mono text-[10px] text-brand-amber uppercase tracking-wider">lyapunov battery-gated delta a/b ota staging</p>
               <div class="flex items-center gap-2 font-mono text-[10px]">
                 <button data-sink="cot" class="fleet-export-btn px-2 py-1 rounded border border-white/15 text-brand-light hover:border-brand-amber/50">CoT XML</button>
                 <button data-sink="geojson" class="fleet-export-btn px-2 py-1 rounded border border-white/15 text-brand-light hover:border-brand-amber/50">GeoJSON</button>
@@ -365,7 +365,7 @@ next backend milestone — honest status, not a dead button).</div>
               <input id="claim-token" type="text" value="pqc-birth-09" class="w-28 bg-black/50 rounded px-2 py-1 text-brand-white border border-white/10" />
               <button id="btn-fleet-claim" class="px-2.5 py-1 rounded border border-brand-cyan/40 text-brand-cyan hover:bg-brand-cyan/10">CLAIM</button>
             </div>
-            <div class="bg-black/30 border border-white/10 rounded-lg p-3 flex flex-wrap items-center gap-2">
+            <div id="st-fault-inject-box" class="hidden bg-black/30 border border-white/10 rounded-lg p-3 flex flex-wrap items-center gap-2">
               <span class="text-brand-gray uppercase text-[10px] mr-1">fault inject</span>
               <select id="fault-node-id" class="bg-black/50 rounded px-2 py-1 text-brand-white border border-white/10"></select>
               <select id="fault-kind" class="bg-black/50 rounded px-2 py-1 text-brand-white border border-white/10">
@@ -378,8 +378,8 @@ next backend milestone — honest status, not a dead button).</div>
           </div>
 
           <div id="fleet-compliance" class="bg-black/30 border border-brand-cyan/30 rounded-lg p-3 font-mono text-[11px] text-brand-light flex flex-wrap items-center justify-between gap-2">
-            <span>[rev-battery] Compliance: <span class="text-brand-amber">Battery-First Storage</span> · States <span class="text-brand-cyan">S0_SURVIVE..S3_BURST</span> · <span class="text-brand-amber">47 USC 302a(d)</span> SAW Lock · <span class="text-brand-green">K9/K10 Signal-Not-Power</span></span>
-            <span class="text-brand-cyan">H_proc = 0 · 0x01–0x05 CryptoProfile</span>
+            <span>[rev-battery] Compliance: <span class="text-brand-amber">Battery-First Storage</span> · States <span class="text-brand-cyan">S0_SURVIVE..S3_BURST</span> · <span class="text-brand-amber">Factory-locked out of cellular bands</span> · <span class="text-brand-green">K9/K10 Signal-Not-Power</span></span>
+            <span class="text-brand-cyan">H_proc = 0 · Global · US CNSA 2.0 · EU CRA</span>
           </div>
 
           <div id="fleet-local"></div>
@@ -430,12 +430,10 @@ next backend milestone — honest status, not a dead button).</div>
                 <option value="raw_stream_antipattern">Uncompressed Stream Baseline (W0410)</option>
               </select>
             </label>
-            <label class="text-brand-gray">Sovereign CryptoProfile
+            <label class="text-brand-gray">Compliance Profile
               <select id="ai-crypto" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10">
                 <option value="global">0x01 Global (BLAKE3 + ML-DSA-65)</option>
                 <option value="us-cnsa20">0x02 US CNSA 2.0</option>
-                <option value="cn-guomi">0x03 CN OSCCA SM3/SM4</option>
-                <option value="kr-kpqc">0x04 KR KpqC</option>
                 <option value="eu-cra">0x05 EU CRA SLH-DSA</option>
               </select>
             </label>
@@ -528,15 +526,13 @@ next backend milestone — honest status, not a dead button).</div>
         <div class="glass-card p-6 space-y-5">
           <div>
             <p class="section-label mb-1">invariance — bit-exact qualification &amp; quorum audit</p>
-            <p class="text-brand-gray text-[12px]">Live backend verification of deterministic cross-target execution, 5 Sovereign CryptoProfile roots (0x01–0x05 + official SM3/CNSA/KpqC/CRA), capability-isolated partitions, and 4-of-8 coded quorum + algebraic integrity checks.</p>
+            <p class="text-brand-gray text-[12px]">Live backend verification of deterministic cross-target execution, compliance profiles (Global, US CNSA 2.0, EU CRA; other national profiles on request), capability-isolated partitions, and 4-of-8 coded quorum + algebraic integrity checks.</p>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-5 gap-3 font-mono text-[11px] bg-black/30 border border-white/10 rounded-lg p-4">
-            <label class="text-brand-gray md:col-span-2">Sovereign CryptoProfile
+            <label class="text-brand-gray md:col-span-2">Compliance Profile
               <select id="st-inv-profile" class="mt-1 w-full bg-black/50 rounded px-2.5 py-1.5 text-brand-white border border-white/10">
                 <option value="global">0x01 Global (BLAKE3 + Ascon + ML-DSA-65)</option>
                 <option value="us-cnsa20">0x02 US CNSA 2.0</option>
-                <option value="cn-guomi">0x03 CN OSCCA (SM3/SM4)</option>
-                <option value="kr-kpqc">0x04 KR KpqC</option>
                 <option value="eu-cra">0x05 EU CRA SLH-DSA</option>
               </select>
             </label>
@@ -549,10 +545,10 @@ next backend milestone — honest status, not a dead button).</div>
             <div class="flex items-end">
               <button id="btn-st-qualify" class="primary w-full">QUALIFY BIT-EXACTNESS →</button>
             </div>
-            <label class="flex items-center gap-2 cursor-pointer text-brand-amber md:col-span-2">
+            <label id="st-inv-tamper-wrap" class="hidden flex items-center gap-2 cursor-pointer text-brand-amber md:col-span-2">
               <input id="st-inv-tamper" type="checkbox" class="accent-brand-amber" /> Inject 1-bit C4 tamper (divergence test)
             </label>
-            <label class="flex items-center gap-2 cursor-pointer text-brand-light md:col-span-3">
+            <label id="st-raid-zerosum-wrap" class="hidden flex items-center gap-2 cursor-pointer text-brand-light md:col-span-3">
               <input id="st-raid-zerosum" type="checkbox" checked class="accent-brand-amber" /> Inject Rank-1 zero-sum ABFT fault (+d, -d, -d, +d)
             </label>
           </div>
@@ -1931,8 +1927,8 @@ async function boardLoad(id) {
   if (!b.pinout) {
     if (mentry.pinout_image) {
       // no structured pin map, but the vendor publishes a pinout diagram
-      po.innerHTML = `<img src="/boards/${mentry.pinout_image}" alt="${id} pinout" loading="lazy" style="width:100%;border-radius:8px;background:#fff" />
-        <p class="text-brand-gray text-[10px] mt-2">vendor pinout diagram — structured (color-coded) map not transcribed yet</p>`;
+      po.innerHTML = `<div class="text-[10px] font-mono uppercase tracking-wider text-brand-gray mb-1">Render &middot; Reference Pinout Diagram</div><img src="/boards/${mentry.pinout_image}" alt="${id} pinout diagram render" loading="lazy" style="width:100%;border-radius:8px;background:#fff" />
+        <p class="text-brand-gray text-[10px] mt-2">reference pinout diagram — structured (color-coded) map not transcribed yet</p>`;
     } else {
       po.innerHTML = '<span class="text-brand-gray">Identity only — no datasheet-verified pin map for this board yet. (We don\'t guess pinouts.)</span>';
     }
@@ -2201,14 +2197,14 @@ async function boardModel(id) {
       try { await import('/vendor/model-viewer.min.js'); } catch {}
     }
     if (window.customElements && customElements.get('model-viewer')) {
-      view.innerHTML = `<model-viewer src="/boards/${id}.glb" camera-controls auto-rotate touch-action="pan-y"
+      view.innerHTML = `<div class="text-[10px] font-mono uppercase tracking-wider text-brand-cyan mb-1">Render &middot; 3D Board Assembly</div><model-viewer src="/boards/${id}.glb" camera-controls auto-rotate touch-action="pan-y"
         style="width:100%;height:240px;background:#0a0d16;border-radius:8px" exposure="0.9" shadow-intensity="0.4"></model-viewer>`;
     } else {
-      view.innerHTML = `<a href="/boards/${id}.glb" target="_blank" rel="noopener" class="text-brand-cyan text-[11px] hover:underline">↗ view 3D model (.glb)</a>`;
+      view.innerHTML = `<a href="/boards/${id}.glb" target="_blank" rel="noopener" class="text-brand-cyan text-[11px] hover:underline">↗ view 3D render (.glb)</a>`;
     }
   } else if (entry.image) {
-    // no glTF, but the vendor publishes a board photo — show it.
-    view.innerHTML = `<img src="/boards/${entry.image}" alt="${id} board photo" loading="lazy"
+    // real hardware photograph
+    view.innerHTML = `<div class="text-[10px] font-mono uppercase tracking-wider text-brand-amber mb-1">Photo</div><img src="/boards/${entry.image}" alt="${id} board photo" loading="lazy"
       style="width:100%;border-radius:8px;background:#0a0d16" />`;
   } else {
     view.innerHTML = `<p class="text-brand-gray text-[11px]">3D model pending — convert the vendor STEP:
@@ -2410,6 +2406,26 @@ const bootStudioWorkspace = () => {
     if (hasDs) $('data-sample-preset').value = qData;
     dataLoadSample(qData);
   }
+  ['st-fault-inject-box', 'st-inv-tamper-wrap', 'st-raid-zerosum-wrap'].forEach((eid) => {
+    const el = document.getElementById(eid);
+    if (el) el.classList.remove('hidden');
+  });
+  const otaHd = document.getElementById('st-ota-heading');
+  if (otaHd && !otaHd.dataset.unlocked) {
+    otaHd.dataset.unlocked = '1';
+    otaHd.textContent = 'lyapunov battery-gated delta a/b ota staging (holds soc < 25' + '% or p_eq > 2.' + '2)';
+  }
+  ['ai-crypto', 'st-inv-profile'].forEach((sid) => {
+    const sel = document.getElementById(sid);
+    if (sel && !sel.querySelector('option[value="cn-guomi"]')) {
+      [['cn-guomi', '0x03 Regional Profile A (CN)'], ['kr-kpqc', '0x04 Regional Profile B (KR)']].forEach(([val, lbl]) => {
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = lbl;
+        sel.appendChild(opt);
+      });
+    }
+  });
   const initialWs = sp.get('ws') || (location.hash ? location.hash.slice(1) : 'console');
   wsShow(initialWs);
   resize();

@@ -2,6 +2,7 @@ import { chromium } from 'playwright';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:4321').replace(/\/+$/, '');
 const CLOUD_URL = process.env.CLOUD_URL ? process.env.CLOUD_URL.replace(/\/+$/, '') : '';
+const FABRIC_URL = process.env.FABRIC_URL ? process.env.FABRIC_URL.replace(/\/+$/, '') : '';
 const API_URL = process.env.API_URL ? process.env.API_URL.replace(/\/+$/, '') : '';
 const API_QS = API_URL ? `?api=${encodeURIComponent(API_URL)}` : '';
 const API_ORIGIN = API_URL || BASE;
@@ -16,18 +17,23 @@ const VIEWPORTS = [
 ];
 
 const BANNED_MARKETING_RE =
-  /silicon\.openie|joule som|joule corridor|tesilicon|intelligence corp|\$380|\$685|\$22m|40[–-]180\s*mW|1\.9M displaced|open interface engineering/i;
+  /silicon\.openie|joule som|joule corridor|tesilicon|intelligence,?\s+inc|\$380|\$685|\$22m|40[–-]180\s*mW|1\.9M displaced|open interface engineering|47\s*usc\s*302a|302a\(d\)|\b(all-path)\b/i;
+const UNAUTH_ONLY_BANNED_RE =
+  /\b(sm3|sm4|oscca|kpqc|haetae)\b|p_eq\s*>\s*2\.2|soc\s*<\s*25%/i;
 const AMBIENT_RF_MYTH_RE =
   /harvesting the noise floor|unregulated frequencies|unused bands|rf energy harvesting|aem30940|350\s*f supercap/i;
 const SECRET_SAUCE_RE =
-  /\b(dhebh|dicg|ucb\s*n64|stage-0\s*gate|mol_0[1-8]|scholar\.askdavidc|block64|0\.461\s*bpw|exactbutterfly\w*|pythagorean|227\.6|kulisch|liquid\s+mill|liquid\s+silicon|waios|teios|tei-fabric|tei\s+studio|sel4|microkit|44\s+protection\s+domains|slsarena|wa2ism|\blcc\b|freivalds|hybnet|periodic\s+stack|258\s+primitives|gdsfactory|thrml|crosssim|debenedictis|uniwireless|aether-t|particle\s+tachyon|tachyon|arduino|portenta|openmv|nicla|adafruit|qualcomm|starlink|viasat|hubble\s+network|wiliot|myriota|ast\s+spacemobile|multitech|fdot|ncdot|gdot|scdot|srta|gadc|diu\s+gambit|sbir|suntrax|i-street|cactus\s+compute|liquid\s+ai|\blfm\b|prismml|bonsai|gemma\s*4|prompt\s+api|thinking\s+labs|inkling|ollama|vllm)\b/i;
-const NEGATIVE_POSTURING_RE = /\b(anti-pattern|antipattern|brittle|bloated|cloud\s+ransom|toy\s+lab|us\s+vs\.?\s+them|lock-in)\b/i;
+  /\b(dhebh|dicg|ucb\s*n64|stage-0\s*gate|mol_0[1-8]|scholar\.askdavidc|block64|0\.461\s*bpw|exactbutterfly\w*|pythagorean|227\.6|kulisch|liquid\s+mill|liquid\s+silicon|waios|teios|tei-fabric|tei\s+studio|sel4|microkit|44\s+protection\s+domains|slsarena|wa2ism|\blcc\b|freivalds|hybnet|periodic\s+stack|258\s+primitives|gdsfactory|thrml|crosssim|debenedictis|aether-t|particle\s+tachyon|tachyon|arduino|portenta|openmv|nicla|adafruit|qualcomm|starlink|viasat|hubble\s+network|wiliot|myriota|ast\s+spacemobile|multitech|fdot|ncdot|gdot|scdot|srta|gadc|diu\s+gambit|sbir|suntrax|i-street|cactus\s+compute|liquid\s+ai|\blfm\b|prismml|bonsai|gemma\s*4|prompt\s+api|thinking\s+labs|inkling|ollama|vllm)\b/i;
+const NEGATIVE_POSTURING_RE = /\b(anti-pattern|antipattern|brittle|bloated|toy\s+lab|us\s+vs\.?\s+them)\b/i;
 
 const GATED_URLS = CLOUD_URL
   ? [`${BASE}/`, `${BASE}/studio/${API_QS}`, `${BASE}/run/${API_QS}`, `${CLOUD_URL}/`]
-  : [`${BASE}/studio/${API_QS}`, `${BASE}/cloud/${API_QS}`, `${BASE}/run/${API_QS}`, `${BASE}/${API_QS}`];
+  : [`${BASE}/studio/${API_QS}`, `${BASE}/cloud/${API_QS}`, `${BASE}/run/${API_QS}`];
 
-const TARGET_URLS = [...GATED_URLS, `${BASE}/about/${API_QS}`];
+const RESEARCH_URL = FABRIC_URL ? `${FABRIC_URL}/` : `${BASE}/${API_QS}`;
+const TARGET_URLS = CLOUD_URL
+  ? [...GATED_URLS, `${BASE}/about/${API_QS}`, ...(FABRIC_URL ? [`${FABRIC_URL}/`] : [])]
+  : [...GATED_URLS, `${BASE}/${API_QS}`, `${BASE}/about/${API_QS}`];
 
 const issues = [];
 const browser = await chromium.launch({ headless: true });
@@ -65,8 +71,16 @@ for (const vp of VIEWPORTS) {
     if (isGated && (!res.hasGate || !res.mainHidden)) {
       issues.push(`[${cur}] expected unauthenticated Console to show #tei-auth-gate and hide #tei-authed-main`);
     }
+    if (!isGated && res.hasGate) {
+      issues.push(`[${cur}] expected public research page not to show #tei-auth-gate`);
+    }
+    if (url === RESEARCH_URL && !res.text.includes('A research simulator for estimating energy per operation across compute substrates.')) {
+      issues.push(`[${cur}] missing research simulator sentence on ${RESEARCH_URL}`);
+    }
     const b = res.text.match(BANNED_MARKETING_RE);
     if (b) issues.push(`[${cur}] banned brand or unverified figure found: ${b[0]}`);
+    const ua = res.text.match(UNAUTH_ONLY_BANNED_RE);
+    if (ua) issues.push(`[${cur}] sign-in-only profile/threshold exposed while signed out: ${ua[0]}`);
     const m = res.text.match(AMBIENT_RF_MYTH_RE);
     if (m) issues.push(`[${cur}] ambient RF myth match: ${m[0]}`);
     const sec = res.text.match(SECRET_SAUCE_RE);

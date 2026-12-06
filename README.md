@@ -1,6 +1,6 @@
 # tei-fabric
 
-**The Rust runtime, simulation, and visualization for the Thermodynamic Edge Intelligence compute fabric.**
+**A research simulator for estimating energy per operation across compute substrates.**
 
 Every operation has a physics that performs it best. A matrix multiply is cheapest as light through an interferometer mesh. A random sample is cheapest as thermal noise in a magnetic junction. A reversible transform is cheapest on logic that recovers its charge. `tei-fabric` reads a workload, decomposes it into primitives from the [Periodic Stack of Computation](https://compute.openie.dev) (258 primitives, 33 families), and dispatches each primitive to the substrate whose physics performs it at the lowest joule cost.
 
@@ -72,4 +72,4 @@ Apache-2.0. See `LICENSE-APACHE`.
 
 The Periodic Stack catalog (`data/stack.json`) is content from compute.openie.dev and tracks that source. tei-fabric composes the open substrate-simulation ecosystem (gdsfactory, SAX, thrml, CrossSim, Lava, NIR, the DeBenedictis adiabatic-analysis flow) rather than reinventing it — the fabric is the joule-aware orchestration above tools those communities validate.
 
-Built by [Thermodynamic Edge Intelligence, Inc.](https://thermoedge.ai).
+Built by [Thermodynamic Edge Intelligence Corp.](https://thermoedge.ai).

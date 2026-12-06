@@ -117,14 +117,13 @@ import Layout from '../layouts/Layout.astro';
         </label>
       </div>
 
-      <label class="block font-mono text-xs text-brand-gray">Sovereign CryptoProfile
+      <label class="block font-mono text-xs text-brand-gray">Compliance Profile
         <select id="cr-profile" class="w-full mt-1 bg-brand-navy border border-brand-border rounded px-2 py-1.5 text-sm text-brand-white">
           <option value="global">0x01 Global (BLAKE3 + Ascon + ML-DSA-65)</option>
           <option value="us-cnsa20">0x02 US CNSA 2.0 (SHA-384 + ML-DSA-87)</option>
-          <option value="cn-guomi">0x03 CN OSCCA (SM3 + SM4)</option>
-          <option value="kr-kpqc">0x04 KR KpqC (LSH-256 + HAETAE)</option>
           <option value="eu-cra">0x05 EU CRA (SHA3-256 + SLH-DSA)</option>
         </select>
+        <span class="block text-[10px] text-brand-gray/80 mt-1">Compliance profiles: Global (post-quantum default), US CNSA 2.0, EU CRA. Other national profiles on request.</span>
       </label>
 
       <div class="space-y-2 font-mono text-[11px] text-brand-light pt-1">
@@ -464,7 +463,18 @@ async function runCorridorCloud() {
 if ($('corridor-run-btn')) {
   $('corridor-run-btn').onclick = runCorridorCloud;
   if (window.__teiAuth && window.__teiAuth.whenAuthenticated) {
-    window.__teiAuth.whenAuthenticated(() => runCorridorCloud());
+    window.__teiAuth.whenAuthenticated(() => {
+      const sel = $('cr-profile');
+      if (sel && !sel.querySelector('option[value="cn-guomi"]')) {
+        [['cn-guomi', '0x03 Regional Profile A (CN)'], ['kr-kpqc', '0x04 Regional Profile B (KR)']].forEach(([val, lbl]) => {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = lbl;
+          sel.appendChild(opt);
+        });
+      }
+      runCorridorCloud();
+    });
   } else {
     runCorridorCloud();
   }
