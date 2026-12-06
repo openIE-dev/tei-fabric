@@ -1593,6 +1593,8 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .expose_headers([
             HeaderName::from_static("x-thermoedge-voice"),
             HeaderName::from_static("x-thermoedge-tts-engine"),
+            HeaderName::from_static("x-thermoedge-receipt"),
+            header::CONTENT_DISPOSITION,
         ]);
 
     let onnx_routes = Router::new()
@@ -1687,6 +1689,7 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/api/models/catalog", get(corridor::get_models_catalog))
         .route("/api/cad/catalog", get(cad_synth::get_cad_catalog))
         .route("/api/cad/synthesize", post(cad_synth::post_cad_synthesize))
+        .route("/api/cad/fab-pack", post(cad_synth::post_cad_fab_pack))
         .route("/api/corridor/site-physics", post(corridor::post_site_physics))
         .route("/api/orbit/tle-pass", post(corridor::post_orbit_tle_pass))
         .route("/api/agent/models", get(agent::get_agent_models))
