@@ -272,7 +272,7 @@ pub struct AgentTurnRequest {
     #[serde(default)]
     pub image_data_url: Option<String>,
     #[serde(default)]
-    pub workspace_context: Option<String>,
+    pub workspace_context: Option<serde_json::Value>,
     #[serde(default)]
     pub history: Option<Vec<AgentHistoryMsg>>,
 }
@@ -308,7 +308,7 @@ pub struct VoiceCallTurnReq {
     #[serde(default)]
     pub image_data_url: Option<String>,
     #[serde(default)]
-    pub workspace_context: Option<String>,
+    pub workspace_context: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -328,7 +328,7 @@ pub struct VisionAnalyzeReq {
     #[serde(default)]
     pub frame_height: Option<u32>,
     #[serde(default)]
-    pub workspace_context: Option<String>,
+    pub workspace_context: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1026,6 +1026,17 @@ fn replace_phrase_ci(input: &str, needle: &str, replacement: &str, whole_word: b
     out
 }
 
+fn ws_context_string(v: &Option<serde_json::Value>) -> Option<String> {
+    match v.as_ref()? {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(s) => {
+            let t = s.trim();
+            (!t.is_empty()).then(|| t.to_string())
+        }
+        other => serde_json::to_string(other).ok().filter(|s| !s.is_empty()),
+    }
+}
+
 /// Normalize upstream text so third-party or sister-project identifiers never leak
 /// into ThermoEdge UI responses or transcripts.
 pub fn sanitize_thermo_brand(raw: &str) -> String {
@@ -1034,12 +1045,17 @@ pub fn sanitize_thermo_brand(raw: &str) -> String {
     s = replace_phrase_ci(&s, "Open Interface Engineering", "Thermodynamic Edge Intelligence", false);
     s = replace_phrase_ci(&s, "Machine Educated Intelligence", "Thermodynamic Edge Intelligence", false);
     s = replace_phrase_ci(&s, "metheia.ai", "thermoedge.ai", false);
+    s = replace_phrase_ci(&s, "scholar.askdavidc.ai", "thermoedge.ai", false);
+    s = replace_phrase_ci(&s, "scholar.askdavidc", "thermoedge.ai", false);
     s = replace_phrase_ci(&s, "openie.dev", "thermoedge.ai", false);
     s = replace_phrase_ci(&s, "mei-voice", "thermoedge-voice", false);
     s = replace_phrase_ci(&s, "mei-clear", "thermoedge-clear", false);
     s = replace_phrase_ci(&s, "mei-warm", "thermoedge-warm", false);
     s = replace_phrase_ci(&s, "mei-calm", "thermoedge-calm", false);
     s = replace_phrase_ci(&s, "mei-direct", "thermoedge-direct", false);
+    s = replace_phrase_ci(&s, "tei-fabric", "ThermoEdge Runtime", false);
+    s = replace_phrase_ci(&s, "TEI Studio", "ThermoEdge Studio", false);
+    s = replace_phrase_ci(&s, "Particle Tachyon", "TE-Core C4 Module", false);
     s = replace_phrase_ci(&s, "I am Mei", "I am ThermoEdge Agent", true);
     s = replace_phrase_ci(&s, "I'm Mei", "I'm ThermoEdge Agent", true);
     s = replace_phrase_ci(&s, ", pronounced May — short for ", " — ", false);
@@ -1049,6 +1065,18 @@ pub fn sanitize_thermo_brand(raw: &str) -> String {
     s = replace_phrase_ci(&s, "pronounced May", "", false);
     s = replace_phrase_ci(&s, "studio helpmate across voice, documents, sheets, slides, research, and code", "engineering copilot across voice, live video/screen co-work, corridor.kdl topologies, TE-Core hardware sizing, RF WaveLab diagnostics, and verified receipts", false);
     s = replace_phrase_ci(&s, "@mei", "ThermoEdge Agent", true);
+    s = replace_phrase_ci(&s, "teiOS", "ThermoEdge OS", true);
+    s = replace_phrase_ci(&s, "waiOS", "ThermoEdge OS", true);
+    s = replace_phrase_ci(&s, "Tachyon", "TE-Core C4", true);
+    s = replace_phrase_ci(&s, "Portenta", "TE-Core C2", true);
+    s = replace_phrase_ci(&s, "OpenMV", "TE-Core Vision", true);
+    s = replace_phrase_ci(&s, "Nicla", "TE-Core C0", true);
+    s = replace_phrase_ci(&s, "Adafruit", "ThermoEdge Reference", true);
+    s = replace_phrase_ci(&s, "Arduino", "Embedded", true);
+    s = replace_phrase_ci(&s, "seL4", "verified microkernel", true);
+    s = replace_phrase_ci(&s, "Microkit", "partitioned runtime", true);
+    s = replace_phrase_ci(&s, "Ollama", "local inference", true);
+    s = replace_phrase_ci(&s, "vLLM", "inference runtime", true);
     s = replace_phrase_ci(&s, "Metheia", "ThermoEdge", true);
     s = replace_phrase_ci(&s, "OpenIE", "ThermoEdge", true);
     s = replace_phrase_ci(&s, "Cleanroom", "ThermoEdge Workspace", true);
@@ -1318,12 +1346,8 @@ fn post_json_curl_with_optional_auth(
 fn analyze_image_blocking(req: &AgentTurnRequest, image_data_url: &str) -> Option<String> {
     let base = backend_ai_base_url();
     let url = format!("{base}/api/vision/analyze");
-    let ctx_block = req
-        .workspace_context
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("\n\nActive Workspace Context:\n{}", truncate_chars(s, 2000)))
+    let ctx_block = ws_context_string(&req.workspace_context)
+        .map(|s| format!("\n\nActive Workspace Context:\n{}", truncate_chars(&s, 2000)))
         .unwrap_or_default();
     let combined_prompt = format!(
         "{THERMOEDGE_SYSTEM_DIRECTIVE}{ctx_block}\n\nOperator request: {}",
@@ -1390,15 +1414,10 @@ fn escalate_to_cloud_blocking(req: &AgentTurnRequest) -> (Option<String>, Vec<se
         "role": "system",
         "content": THERMOEDGE_SYSTEM_DIRECTIVE,
     })];
-    if let Some(ws) = req
-        .workspace_context
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
+    if let Some(ws) = ws_context_string(&req.workspace_context) {
         messages.push(serde_json::json!({
             "role": "system",
-            "content": format!("Active ThermoEdge Workspace Context:\n{}", truncate_chars(ws, 2000)),
+            "content": format!("Active ThermoEdge Workspace Context:\n{}", truncate_chars(&ws, 2000)),
         }));
     }
     if let Some(hist) = &req.history {
@@ -1874,12 +1893,8 @@ pub async fn post_agent_voice_call_turn(
     let t0 = Instant::now();
     let tone_id = thermo_voice_tone_id(req.voice_tone.as_deref());
     let voice_label = thermo_voice_label(Some(tone_id));
-    let directive = if let Some(ws) = req
-        .workspace_context
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
+    let ws_str = ws_context_string(&req.workspace_context);
+    let directive = if let Some(ref ws) = ws_str {
         format!(
             "{THERMOEDGE_SYSTEM_DIRECTIVE}\n\nActive Workspace Context:\n{}",
             truncate_chars(ws, 2400)
@@ -1914,7 +1929,7 @@ pub async fn post_agent_voice_call_turn(
         "companion_directive": directive,
         "history": hist_json,
         "image_data_url": req.image_data_url,
-        "workspace_context": req.workspace_context,
+        "workspace_context": ws_str,
     });
 
     let upstream = curl_post_json_async(&url, &payload, 30).await;
@@ -2069,12 +2084,8 @@ pub async fn post_agent_vision_analyze(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("Inspect this hardware, RF telemetry, or corridor workspace frame and highlight concrete engineering observations or next steps.");
-    let ctx_block = req
-        .workspace_context
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("\n\nActive Workspace Context:\n{}", truncate_chars(s, 2000)))
+    let ctx_block = ws_context_string(&req.workspace_context)
+        .map(|s| format!("\n\nActive Workspace Context:\n{}", truncate_chars(&s, 2000)))
         .unwrap_or_default();
     let full_prompt = format!("{THERMOEDGE_SYSTEM_DIRECTIVE}{ctx_block}\n\nOperator visual inspection request: {user_prompt}");
 
@@ -2237,6 +2248,11 @@ mod tests {
         assert!(!cleaned_intro.to_ascii_lowercase().contains("pronounced may"), "leaked pronounced May: {cleaned_intro}");
         assert!(!cleaned_intro.to_ascii_lowercase().contains("sheets, slides"), "leaked off-brand studio helpmate: {cleaned_intro}");
         assert!(cleaned_intro.contains("corridor.kdl topologies"));
+
+        let internal_leak = "Deploy teiOS and waiOS via tei-fabric on Portenta or Tachyon";
+        let scrubbed_internal = sanitize_thermo_brand(internal_leak);
+        let si_low = scrubbed_internal.to_ascii_lowercase();
+        assert!(!si_low.contains("teios") && !si_low.contains("waios") && !si_low.contains("tei-fabric") && !si_low.contains("portenta") && !si_low.contains("tachyon"), "leaked internal token: {scrubbed_internal}");
     }
 
     #[tokio::test]

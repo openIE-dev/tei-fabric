@@ -41,6 +41,7 @@ mod agent;
 mod auth;
 mod calib;
 mod corridor;
+mod fleet_twin;
 
 /// One pending chunked upload. Lives only until the final chunk arrives or
 /// the GC sweep drops it.
@@ -75,6 +76,8 @@ struct AppState {
     forge: Arc<Option<tei_forge::BuildOpts>>,
     /// Persisted user accounts, sessions, PATs & per-user workspaces.
     auth: Arc<auth::AuthStore>,
+    /// Persisted per-user Cloud Fleet Digital Twins, frame ingestion & OTA state.
+    fleet_twins: Arc<fleet_twin::FleetTwinsStore>,
 }
 
 impl AppState {
@@ -218,6 +221,100 @@ fn public_board_display(id: &str, raw_name: &str) -> String {
         "openmv-ae3" => "TE-Core C1 Event Vision Pod".into(),
         _ => raw_name.to_string(),
     }
+}
+
+#[derive(Deserialize)]
+struct ForgeBuildNodeRequest {
+    node_id: String,
+    #[serde(default)]
+    appliance: Option<String>,
+    #[serde(default)]
+    core: Option<String>,
+    #[serde(default)]
+    measured: Option<bool>,
+}
+
+async fn post_forge_build_node(
+    State(state): State<AppState>,
+    Json(req): Json<ForgeBuildNodeRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let clean_id: String = req
+        .node_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(48)
+        .collect();
+    let clean_id = if clean_id.is_empty() {
+        "corridor-node-01".to_string()
+    } else {
+        clean_id
+    };
+    let clean_app: String = req
+        .appliance
+        .as_deref()
+        .unwrap_or("marker")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(32)
+        .collect();
+    let clean_core: String = req
+        .core
+        .as_deref()
+        .unwrap_or("c3-pro")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(32)
+        .collect();
+
+    let Some(opts) = state.forge.as_ref().clone() else {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "firmware build host unavailable".into(),
+        ));
+    };
+
+    let app_source = format!(
+        "//! ThermoEdge Corridor Node Firmware ({clean_id} · {clean_app} · {clean_core})\n\
+         use crate::fw::tei::{{Tei, TeiError}};\n\
+         use teios_app_rp2040::{{PRIMITIVE_HASH, SUBSTRATE_CPU, SUBSTRATE_DMA}};\n\
+         pub async fn app(tei: &mut Tei<'_, '_>) -> Result<(), TeiError> {{\n\
+             let cpu = tei.run_on(SUBSTRATE_CPU, PRIMITIVE_HASH).await?;\n\
+             let dma = tei.run_on(SUBSTRATE_DMA, PRIMITIVE_HASH).await?;\n\
+             tei.check(cpu.result, dma.result).await?;\n\
+             tei.dispatch(PRIMITIVE_HASH).await?;\n\
+             tei.run(PRIMITIVE_HASH).await?;\n\
+             tei.publish(PRIMITIVE_HASH).await?;\n\
+             tei.sleep_ms(1000).await;\n\
+             Ok(())\n\
+         }}\n"
+    );
+    let forge_req = tei_forge::ForgeRequest {
+        target: "feather-rp2040".to_string(),
+        app_source,
+        measured: req.measured.unwrap_or(true),
+    };
+    let res = tokio::task::spawn_blocking(move || tei_forge::build(&forge_req, &opts))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("join: {e}")))?;
+
+    let download_path = if res.ok && !res.sha256.is_empty() {
+        Some(format!("/api/forge/artifact?h={}", res.sha256))
+    } else {
+        None
+    };
+    let clean_err = res.error.map(|e| agent::sanitize_thermo_brand(&e));
+    Ok(Json(serde_json::json!({
+        "ok": res.ok,
+        "node_id": clean_id,
+        "appliance": clean_app,
+        "core": clean_core,
+        "uf2_family": res.uf2_family,
+        "artifact_ext": res.artifact_ext,
+        "bytes": res.bytes,
+        "sha256": res.sha256,
+        "download_path": download_path,
+        "error": clean_err,
+    })))
 }
 
 async fn post_forge_build(
@@ -1489,6 +1586,7 @@ pub(crate) fn build_router(state: AppState) -> Router {
             HeaderName::from_static("x-upload-id"),
             HeaderName::from_static("x-chunk-index"),
             HeaderName::from_static("x-chunk-total"),
+            HeaderName::from_static("x-thermoedge-webhook-secret"),
         ])
         .expose_headers([
             HeaderName::from_static("x-thermoedge-voice"),
@@ -1541,7 +1639,12 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/api/nir/price", post(post_nir_price))
         .route("/api/fleet", get(get_fleet))
         .route("/api/fleet/claim", post(auth::claim_fleet_node))
+        .route("/api/fleet/twin", get(fleet_twin::get_fleet_twin))
+        .route("/api/fleet/ingest", post(fleet_twin::post_fleet_ingest))
+        .route("/api/fleet/ota", post(fleet_twin::post_fleet_ota))
+        .route("/api/fleet/export", get(fleet_twin::get_fleet_export))
         .route("/api/forge/build", post(post_forge_build))
+        .route("/api/forge/build-node", post(post_forge_build_node))
         .route("/api/forge/targets", get(get_forge_targets))
         .route("/api/forge/board", get(get_forge_board))
         .route("/api/forge/board-list", get(get_forge_board_list))
@@ -1586,6 +1689,7 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/api/auth/email/start", post(auth::post_email_start))
         .route("/api/auth/email/verify", post(auth::post_email_verify))
         .route("/api/auth/logout", post(auth::post_logout))
+        .route("/api/portals/{id}/webhook", post(auth::post_portal_webhook))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .merge(agent_multimodal_routes)
         .merge(protected)
@@ -1658,6 +1762,12 @@ async fn main() -> anyhow::Result<()> {
     let auth = Arc::new(auth::AuthStore::load_or_new(accounts_path.clone()));
     info!("accounts store ready at {}", accounts_path.display());
 
+    let fleet_twins_path = std::path::PathBuf::from(
+        std::env::var("FLEET_TWINS_PATH")
+            .unwrap_or_else(|_| "fleet-twins.json".to_string()),
+    );
+    let fleet_twins = Arc::new(fleet_twin::FleetTwinsStore::load_or_new(fleet_twins_path));
+
     // Forge build host: enabled only where a cargo toolchain AND the
     // skeleton tree are present. FORGE_WORKSPACE_ROOT overrides discovery.
     let forge = {
@@ -1693,6 +1803,7 @@ async fn main() -> anyhow::Result<()> {
         reports_lock: Arc::new(Mutex::new(())),
         forge: Arc::new(forge),
         auth,
+        fleet_twins,
     };
 
     let app = build_router(state);

@@ -2496,7 +2496,168 @@ pub async fn upsert_portal(
     })))
 }
 
-/// POST /api/portals/{id}/sync — compute a verifiable SHA-256 sync bundle receipt against user's workspace.
+fn deliver_portal_outbound_blocking(
+    provider: &str,
+    target: &str,
+    secret: &str,
+    digest_hex: &str,
+    projects: &[SavedProject],
+    nodes: &[serde_json::Value],
+    synced_at: u64,
+) -> (bool, bool, u16) {
+    let url = if provider == "github" && !target.starts_with("https://") {
+        let cleaned = target.trim_matches('/');
+        if cleaned.split('/').count() == 2 && !secret.trim().is_empty() {
+            format!("https://api.github.com/repos/{cleaned}/dispatches")
+        } else {
+            return (false, false, 0);
+        }
+    } else if target.starts_with("https://") {
+        target.to_string()
+    } else {
+        return (false, false, 0);
+    };
+
+    if resolve_and_check_public_https(&url).is_err() {
+        return (false, false, 0);
+    }
+
+    let method = if provider == "s3_r2" { "PUT" } else { "POST" };
+    let (content_type, body) = if provider == "github" && url.contains("api.github.com") {
+        (
+            "application/json",
+            serde_json::json!({
+                "event_type": "thermoedge_portal_sync",
+                "client_payload": {
+                    "bundle_sha256": digest_hex,
+                    "synced_at": synced_at,
+                    "projects_count": projects.len(),
+                    "nodes_count": nodes.len(),
+                }
+            })
+            .to_string(),
+        )
+    } else if provider == "slack" {
+        (
+            "application/json",
+            serde_json::json!({
+                "text": format!(
+                    "ThermoEdge Workspace Sync · projects={} · nodes={} · sha256:{}",
+                    projects.len(),
+                    nodes.len(),
+                    &digest_hex[..16.min(digest_hex.len())]
+                )
+            })
+            .to_string(),
+        )
+    } else if provider == "atak_cot" {
+        (
+            "application/xml",
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><event version=\"2.0\" uid=\"thermoedge-sync-{}\" type=\"a-f-G-E-S\" how=\"m-g\"><detail><remarks>bundle sha256:{digest_hex} projects:{} nodes:{}</remarks></detail></event>",
+                &digest_hex[..12.min(digest_hex.len())],
+                projects.len(),
+                nodes.len(),
+            ),
+        )
+    } else {
+        (
+            "application/json",
+            serde_json::json!({
+                "event": "thermoedge.portal.sync",
+                "bundle_sha256": digest_hex,
+                "synced_at": synced_at,
+                "projects_count": projects.len(),
+                "nodes_count": nodes.len(),
+                "nodes": nodes,
+            })
+            .to_string(),
+        )
+    };
+
+    let sig_hdr = format!("X-ThermoEdge-Bundle-Sha256: {digest_hex}");
+    let ct_hdr = format!("Content-Type: {content_type}");
+    let suffix = random_hex(8).unwrap_or_else(|_| "0000".into());
+    let tmp_path = std::env::temp_dir().join(format!("tei-portal-sync-{suffix}.dat"));
+    let _guard = TempFileGuard(tmp_path.clone());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let Ok(mut f) = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&tmp_path)
+        else {
+            return (true, false, 0);
+        };
+        if f.write_all(body.as_bytes()).is_err() {
+            return (true, false, 0);
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        if std::fs::write(&tmp_path, body.as_bytes()).is_err() {
+            return (true, false, 0);
+        }
+    }
+    let data_arg = format!("@{}", tmp_path.display());
+    let curl_bin = if std::path::Path::new("/usr/bin/curl").exists() {
+        "/usr/bin/curl"
+    } else {
+        "curl"
+    };
+    let mut cmd = Command::new(curl_bin);
+    cmd.args([
+        "-sS",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{http_code}",
+        "--max-time",
+        "5",
+        "--max-redirs",
+        "0",
+        "--proto",
+        "=https",
+        "-X",
+        method,
+        &url,
+        "-H",
+        &ct_hdr,
+        "-H",
+        &sig_hdr,
+        "-H",
+        "User-Agent: ThermoEdge-PortalSync/1.0",
+        "--data-binary",
+        &data_arg,
+    ]);
+    if !secret.trim().is_empty() {
+        cmd.args(["-K", "-"]).stdin(Stdio::piped());
+    } else {
+        cmd.stdin(Stdio::null());
+    }
+    cmd.stdout(Stdio::piped()).stderr(Stdio::null());
+
+    let Ok(mut child) = cmd.spawn() else {
+        return (true, false, 0);
+    };
+    if !secret.trim().is_empty() {
+        if let Some(mut stdin) = child.stdin.take() {
+            let cfg = format!("header = \"Authorization: Bearer {}\"\n", secret.trim());
+            let _ = stdin.write_all(cfg.as_bytes());
+            drop(stdin);
+        }
+    }
+    let Ok(out) = child.wait_with_output() else {
+        return (true, false, 0);
+    };
+    let code_str = String::from_utf8_lossy(&out.stdout);
+    let code = code_str.trim().parse::<u16>().unwrap_or(0);
+    (true, (200..300).contains(&code), code)
+}
+
+/// POST /api/portals/{id}/sync — compute a verifiable SHA-256 sync bundle receipt against user's workspace and deliver outbound.
 pub async fn sync_portal(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -2505,10 +2666,13 @@ pub async fn sync_portal(
     let authed = request.extensions().get::<AuthenticatedUser>().unwrap().user.clone();
     let now = now_unix();
 
-    let (public_portal, n_proj, n_nodes, digest_hex) = {
-        let mut data = state.auth.data.lock().unwrap();
-        let Some(u) = data.users.iter_mut().find(|u| u.id == authed.id) else {
+    let (provider, target, secret_enc, projects, nodes, n_proj, n_nodes, digest_hex) = {
+        let data = state.auth.data.lock().unwrap();
+        let Some(u) = data.users.iter().find(|u| u.id == authed.id) else {
             return Err(err_json(StatusCode::UNAUTHORIZED, "user_not_found", "Account not found."));
+        };
+        let Some(p) = u.connected_portals.iter().find(|p| p.id == id) else {
+            return Err(err_json(StatusCode::NOT_FOUND, "portal_not_found", "Portal connection not found."));
         };
         let n_proj = u.saved_projects.len();
         let n_nodes = u.claimed_nodes.len();
@@ -2520,20 +2684,49 @@ pub async fn sync_portal(
         });
         let bundle_bytes = serde_json::to_vec(&bundle).unwrap_or_default();
         let digest = sha256_hex(&bundle_bytes);
+        (
+            p.provider.clone(),
+            p.target.clone(),
+            p.credential_secret.clone(),
+            u.saved_projects.clone(),
+            u.claimed_nodes.clone(),
+            n_proj,
+            n_nodes,
+            digest,
+        )
+    };
 
+    let secret_plain = decrypt_portal_secret(&state.auth.master_key, &secret_enc).unwrap_or_default();
+    let p_clone = provider.clone();
+    let t_clone = target.clone();
+    let d_clone = digest_hex.clone();
+    let (attempted, delivered_ok, http_status) = tokio::task::spawn_blocking(move || {
+        deliver_portal_outbound_blocking(&p_clone, &t_clone, &secret_plain, &d_clone, &projects, &nodes, now)
+    })
+    .await
+    .unwrap_or((false, false, 0));
+
+    let public_portal = {
+        let mut data = state.auth.data.lock().unwrap();
+        let Some(u) = data.users.iter_mut().find(|u| u.id == authed.id) else {
+            return Err(err_json(StatusCode::UNAUTHORIZED, "user_not_found", "Account not found."));
+        };
         let Some(p) = u.connected_portals.iter_mut().find(|p| p.id == id) else {
             return Err(err_json(StatusCode::NOT_FOUND, "portal_not_found", "Portal connection not found."));
         };
         p.last_synced_unix = Some(now);
-        p.last_sync_digest = Some(digest.clone());
-        p.status = "synced".to_string();
+        p.last_sync_digest = Some(digest_hex.clone());
+        p.status = if delivered_ok {
+            "delivered".to_string()
+        } else {
+            "synced".to_string()
+        };
         let pub_p = PublicPortalConnection::from(&*p);
-
         state
             .auth
             .persist_locked(&data)
             .map_err(|(st, msg)| err_json(st, "persist_failed", &msg))?;
-        (pub_p, n_proj, n_nodes, digest)
+        pub_p
     };
 
     Ok(Json(serde_json::json!({
@@ -2542,6 +2735,76 @@ pub async fn sync_portal(
         "synced_projects": n_proj,
         "synced_nodes": n_nodes,
         "bundle_sha256": digest_hex,
+        "delivery": {
+            "attempted": attempted,
+            "ok": delivered_ok,
+            "http_status": http_status,
+        }
+    })))
+}
+
+/// POST /api/portals/{id}/webhook — inbound external webhook verified with portal secret -> user Cloud Fleet Twin.
+pub async fn post_portal_webhook(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let provided = request
+        .headers()
+        .get("x-thermoedge-webhook-secret")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    let bytes = axum::body::to_bytes(request.into_body(), 128 * 1024)
+        .await
+        .map_err(|_| err_json(StatusCode::BAD_REQUEST, "invalid_body", "Invalid webhook body."))?;
+
+    let owner_id = {
+        let data = state.auth.data.lock().unwrap();
+        let mut found: Option<(String, String)> = None;
+        for u in &data.users {
+            if let Some(p) = u.connected_portals.iter().find(|p| p.id == id) {
+                found = Some((u.id.clone(), p.credential_secret.clone()));
+                break;
+            }
+        }
+        let Some((uid, enc_secret)) = found else {
+            return Err(err_json(StatusCode::NOT_FOUND, "portal_not_found", "Portal not found."));
+        };
+        let expected = decrypt_portal_secret(&state.auth.master_key, &enc_secret).unwrap_or_default();
+        if expected.trim().is_empty()
+            || provided.is_empty()
+            || !ct_eq(provided.as_bytes(), expected.trim().as_bytes())
+        {
+            return Err(err_json(
+                StatusCode::UNAUTHORIZED,
+                "invalid_webhook_secret",
+                "Missing or invalid x-thermoedge-webhook-secret.",
+            ));
+        }
+        uid
+    };
+
+    let val: serde_json::Value = serde_json::from_slice(&bytes)
+        .unwrap_or_else(|_| serde_json::json!({ "raw": String::from_utf8_lossy(&bytes).to_string() }));
+    let ingest_req = crate::fleet_twin::FleetIngestReq {
+        node_id: val.get("node_id").and_then(|x| x.as_str()).map(str::to_string),
+        soc_pct: val.get("soc_pct").and_then(|x| x.as_f64()),
+        p_eq: val.get("p_eq").and_then(|x| x.as_f64()),
+        frame_hex: val.get("frame_hex").and_then(|x| x.as_str()).map(str::to_string),
+        telemetry: Some(val),
+        ..Default::default()
+    };
+    let res = crate::fleet_twin::ingest_for_user(&state.fleet_twins, &owner_id, ingest_req)
+        .map_err(|(st, msg)| err_json(st, "ingest_failed", &msg))?;
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "portal_id": id,
+        "merkle_root": res["merkle_root"],
+        "frame_sha256": res["frame_sha256"],
+        "node_id": res["node_id"],
     })))
 }
 
@@ -2801,6 +3064,9 @@ mod tests {
             reports_lock: Arc::new(Mutex::new(())),
             forge: Arc::new(None),
             auth: Arc::new(AuthStore::load_or_new(temp.path.clone())),
+            fleet_twins: Arc::new(crate::fleet_twin::FleetTwinsStore::load_or_new(
+                temp.path.with_extension("ft.json"),
+            )),
         };
         (build_router(state), temp)
     }
@@ -3120,6 +3386,40 @@ mod tests {
         let sync_v: serde_json::Value =
             serde_json::from_slice(&axum::body::to_bytes(sync_p.into_body(), usize::MAX).await.unwrap()).unwrap();
         assert_eq!(sync_v["bundle_sha256"].as_str().unwrap().len(), 64);
+
+        // 4b. Inbound Portal Webhook verification (401 on wrong secret, 200 on matching secret -> Cloud Twin)
+        let bad_wh = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/portals/{gh_id}/webhook"))
+                    .header("content-type", "application/json")
+                    .header("x-thermoedge-webhook-secret", "wrong-secret")
+                    .body(Body::from(r#"{"node_id":"wh-node-1","soc_pct":95.0}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_wh.status(), StatusCode::UNAUTHORIZED);
+
+        let ok_wh = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/portals/{gh_id}/webhook"))
+                    .header("content-type", "application/json")
+                    .header("x-thermoedge-webhook-secret", "ghp_super_secret_token_9999")
+                    .body(Body::from(r#"{"node_id":"wh-node-1","soc_pct":95.0,"p_eq":0.85}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_wh.status(), StatusCode::OK);
+        let wh_json: serde_json::Value =
+            serde_json::from_slice(&axum::body::to_bytes(ok_wh.into_body(), usize::MAX).await.unwrap()).unwrap();
+        assert_eq!(wh_json["node_id"], "wh-node-1");
 
         // 5. Email 6-digit OTP sign-in
         let em_start = app
