@@ -955,6 +955,7 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                 accel_g: None,
                 ambient_c: None,
                 solar_w: None,
+                pdk: None,
             });
             let cad_href = format!(
                 "/cad/?appliance={}&core={}",
