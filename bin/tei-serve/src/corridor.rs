@@ -564,7 +564,7 @@ pub fn compute_ai_estimate(req: &AiEstimateRequest) -> AiEstimateResponse {
         "orbit_pass" => (0.64, entry.alert_bytes),
         "raw_stream_antipattern" => {
             warnings.push(format!(
-                "W0410: Transmitting an uncompressed stream ({:.0} KB/event = {:.1} mJ/event) requires full airtime; switching to a compact 48-byte Brick packet preserves harvest reserves.",
+                "W0410: Transmitting a continuous uncompressed sensor stream ({:.0} KB/event = {:.1} mJ/event) requires heavy airtime; while Uniwireless carries any end-to-end encrypted user payload without inspection, optional local edge triage into compact 48-byte Brick frames preserves harvest reserves.",
                 entry.raw_equiv_kb, raw_stream_mj
             ));
             (raw_stream_mj, (entry.raw_equiv_kb * 1024.0) as u32)

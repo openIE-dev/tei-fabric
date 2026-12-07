@@ -16,7 +16,7 @@ digital control of in-memory/neuromorphic. For the analog-physics columns
 `Modeled`. This boundary is enforced in code: `fpga_to_asic_default` returns
 `None` for analog substrates and `/api/cloud/fpga-estimate` answers `422`.
 
-## What's already built (no spend)
+## Implemented in workspace (zero cloud spend)
 
 - `tei-meter::correction` — `Correction { factor, factor_lo, factor_hi, basis,
   source, method }` + `TargetEstimate`. `apply()` turns measured FPGA joules →

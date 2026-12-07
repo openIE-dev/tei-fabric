@@ -1,7 +1,7 @@
 //! tei-serve — Axum HTTP front for the TEI fabric.
 //!
 //! Endpoints (v0):
-//!   GET  /health                    Liveness + catalog size.
+//!   GET  /health, /api/health         Liveness + catalog size.
 //!   GET  /api/stack                 Full Periodic Stack catalog JSON.
 //!   GET  /api/substrates            Registered substrate list + citations.
 //!   POST /api/dispatch              Body: Workload → DispatchPlan.
@@ -1685,6 +1685,7 @@ pub(crate) fn build_router(state: AppState) -> Router {
 
     Router::new()
         .route("/health", get(health))
+        .route("/api/health", get(health))
         .route("/api/security/posture", get(auth::get_security_posture))
         .route("/api/models/catalog", get(corridor::get_models_catalog))
         .route("/api/cad/catalog", get(cad_synth::get_cad_catalog))

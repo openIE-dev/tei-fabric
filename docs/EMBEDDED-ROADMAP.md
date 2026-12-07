@@ -72,7 +72,7 @@ Three shapes, all already canon in the fabric, all serializable small:
 3. **The calibration report** — `{board_id, substrate ("cpu@…MHz",
    "pio", "ulp", "npu", …), primitive_id, n_ops, ledger, j_per_op}` —
    POSTable to the fabric's existing `/api/calibration` family. The
-   fabric-side store we already built becomes the aggregation point for
+   fabric-side store implemented in the workspace becomes the aggregation point for
    community-measured J/op tables per board, the same way it already
    holds measured constants for the sim columns.
 

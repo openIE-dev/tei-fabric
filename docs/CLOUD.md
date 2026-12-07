@@ -45,7 +45,7 @@ ledger, the cost table, the dispatch rule are the same code paths.
 
 ## What's reused vs new
 
-**Reused (cloud is ~80% already built):**
+**Reused (cloud is ~80% implemented in workspace):**
 - `tei-rt` — the runtime kernel (dispatch + ledger + calibration), host-runnable.
 - `tei-sim-*` (9 simulators) + `tei-d-*` substrate physics — already execute
   real workloads and report joules/time/accuracy.
