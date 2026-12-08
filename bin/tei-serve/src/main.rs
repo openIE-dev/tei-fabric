@@ -41,6 +41,7 @@ mod agent;
 mod auth;
 mod cad_synth;
 mod calib;
+mod comms;
 mod corridor;
 mod fleet_twin;
 
@@ -1688,6 +1689,9 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/api/health", get(health))
         .route("/api/security/posture", get(auth::get_security_posture))
         .route("/api/models/catalog", get(corridor::get_models_catalog))
+        .route("/api/comms/catalog", get(comms::get_comms_catalog))
+        .route("/api/comms/plan", post(comms::post_comms_plan))
+        .route("/api/comms/voice-turn", post(comms::post_comms_voice_turn))
         .route("/api/cad/catalog", get(cad_synth::get_cad_catalog))
         .route("/api/cad/synthesize", post(cad_synth::post_cad_synthesize))
         .route("/api/cad/fab-pack", post(cad_synth::post_cad_fab_pack))

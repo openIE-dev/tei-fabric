@@ -460,7 +460,7 @@ pub fn compute_stage0_gate(prompt: &str) -> Stage0GateReport {
         "Deterministic Control",
         "Dark-Store & OTA State",
         "Corridor Topology",
-        "All-Path Timing & RF",
+        "Uniwireless Timing & RF",
         "Spectrum & Security",
         "SDK & Interfaces",
         "Verification & Physics",
@@ -529,6 +529,20 @@ pub fn compute_stage0_gate(prompt: &str) -> Stage0GateReport {
         Some("rf_wavelab")
     } else if lower.contains("corridor.kdl")
         || lower.contains("kdl")
+        || lower.contains("pipeline")
+        || lower.contains("phmsa")
+        || lower.contains("cathodic")
+        || lower.contains("rail")
+        || lower.contains("wayside")
+        || lower.contains("atcs")
+        || lower.contains("cso")
+        || lower.contains("sewer")
+        || lower.contains("tailings")
+        || lower.contains("gistm")
+        || lower.contains("canal")
+        || lower.contains("irrigation")
+        || lower.contains("timber")
+        || lower.contains("perimeter")
         || (lower.contains("marker") && (lower.contains("highway") || lower.contains("beacon")))
     {
         Some("corridor_kdl_synth")
@@ -591,7 +605,7 @@ pub fn compute_stage0_gate(prompt: &str) -> Stage0GateReport {
         checks_ready: vec![
             "Manifest & Type Schema",
             "72h Dark-Store Power Gate",
-            "47 USC 302a(d) Spectrum Rule",
+            "Factory-Locked Sub-960 MHz Rule",
             "SHA-256 Execution Receipt",
         ],
         matched_intent,
@@ -625,7 +639,7 @@ fn verify_candidate_output(text: &str) -> (bool, Vec<String>) {
         notes.push("Power Guard V03: prohibited RF primary power claim".to_string());
         return (false, notes);
     }
-    notes.push("All determinism, battery-first, and 47 USC 302a(d) spectrum checks passed".to_string());
+    notes.push("All determinism, battery-first, and factory-locked sub-960 MHz spectrum checks passed".to_string());
     (true, notes)
 }
 
@@ -644,7 +658,7 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                 if lower.contains("e0406") || lower.contains("sub-960") || lower.contains("scanning") {
                     (
                         "E0406",
-                        "**Root Cause (`E0406` Statutory Sub-960 MHz Lock):** `band=\"sub960_scan\"` attempts cellular-adjacent sweep reception prohibited under `47 USC 302a(d)`.",
+                        "**Root Cause (`E0406` Statutory Sub-960 MHz Lock):** `band=\"sub960_scan\"` attempts cellular-adjacent sweep reception prohibited outside factory-locked channels.",
                         "Patch policy to fixed SAW channel (E0406 -> PASS)",
                         "corridor \"patched_saw_lock_v1\" {\n  region \"coastal_temperate\"\n  dark-store-days 14\n  node \"marker-mp-44\" appliance=\"marker\" core=\"te_core_c3_pro\" {\n    pods \"pod_wx\" \"pod_sdr\"\n    rf-channel band=\"ism_915_fixed_saw\" scan=false\n  }\n}\n",
                         "- rf-channel band=\"sub960_scan\" scan=true\n+ rf-channel band=\"ism_915_fixed_saw\" scan=false",
@@ -706,7 +720,7 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                     payload: serde_json::json!({
                         "diagnostic": diag_code,
                         "kdl_snippet": patch_kdl,
-                        "enforces": ["rev-battery", "47 USC 302a(d)"],
+                        "enforces": ["rev-battery", "sub960-factory-lock"],
                     }),
                 }),
             }
@@ -776,40 +790,71 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
             }
         }
         Some("corridor_kdl_synth") => {
-            let kdl_code = concat!(
-                "corridor \"highway_corridor_v1\" {\n",
-                "  region \"coastal_temperate\"\n",
-                "  dark-store-days 14\n",
-                "  trust-domain \"pqc_ml_dsa_65\"\n\n",
-                "  node \"beacon-lane-01\" appliance=\"beacon\" core=\"te_core_c0_nano\" {\n",
-                "    location lat=34.4820 lon=-119.6980 alt-m=840.0\n",
-                "  }\n\n",
-                "  node \"marker-mp-44\" appliance=\"marker\" core=\"te_core_c3_pro\" {\n",
-                "    pods \"pod_wx\" \"pod_radar\"\n",
-                "    location lat=34.4835 lon=-119.6962 alt-m=852.0\n",
-                "    mount \"dot_guardrail_post\"\n",
-                "  }\n\n",
-                "  link \"lane_to_mp\" endpoints=\"beacon-lane-01,marker-mp-44\" {\n",
-                "    policy \"all_path_pareto\"\n",
-                "    sla-max-s 2.5\n",
-                "  }\n",
-                "}\n"
-            );
+            let (preset_slug, tpl_name, kdl_code) = if lower.contains("pipeline") || lower.contains("phmsa") || lower.contains("cathodic") {
+                (
+                    "pipeline",
+                    "permian-h2-trunk-04.kdl",
+                    "corridor \"permian-h2-trunk-04\" {\n  region \"us-southwest-basin\"\n  dark-store-days 14\n  trust-domain \"pipeline.midstream.thermoedge.arpa\"\n  node \"valve-west-01\" appliance=\"vault\" core=\"te_core_c2_standard\" {\n    pods \"pod_geotech\" \"pod_fieldbus\"\n    location lat=31.8420 lon=-102.3680 alt-m=885.0\n  }\n  workload \"pipeline-cp-3pe\" targets=\"valve-west-01\" { brick \"pipeline_cp_rmv\" below-soc-pct 20 }\n}\n",
+                )
+            } else if lower.contains("rail") || lower.contains("wayside") || lower.contains("atcs") {
+                (
+                    "rail_wayside",
+                    "allegheny-freight-sub-08.kdl",
+                    "corridor \"allegheny-freight-sub-08\" {\n  region \"us-east-appalachian\"\n  dark-store-days 14\n  trust-domain \"rail.wayside.thermoedge.arpa\"\n  node \"abd-wayside-02\" appliance=\"marker\" core=\"te_core_c3_pro\" {\n    pods \"pod_geotech\" \"pod_sight\"\n    location lat=40.4832 lon=-78.3910 alt-m=362.0\n  }\n  workload \"wayside-bearing-abd\" targets=\"abd-wayside-02\" { brick \"rail_wayside_abd\" below-soc-pct 20 }\n}\n",
+                )
+            } else if lower.contains("cso") || lower.contains("sewer") || lower.contains("levee") || lower.contains("water") {
+                (
+                    "water_cso",
+                    "great-lakes-cso-interceptor.kdl",
+                    "corridor \"great-lakes-cso-interceptor\" {\n  region \"us-midwest-basin\"\n  dark-store-days 14\n  trust-domain \"water.cso.thermoedge.arpa\"\n  node \"mh-interceptor-01\" appliance=\"vault\" core=\"te_core_c2_standard\" {\n    pods \"pod_wx\" \"pod_fieldbus\"\n    location lat=41.8810 lon=-87.6420 alt-m=181.0\n  }\n  workload \"cso-surcharge-sdi12\" targets=\"mh-interceptor-01\" { brick \"water_cso_levee\" below-soc-pct 22 }\n}\n",
+                )
+            } else if lower.contains("mining") || lower.contains("tailings") || lower.contains("gistm") {
+                (
+                    "mining_tailings",
+                    "atacama-tsf-bench-02.kdl",
+                    "corridor \"atacama-tsf-bench-02\" {\n  region \"high-andes-plateau\"\n  dark-store-days 3\n  trust-domain \"mining.gistm.thermoedge.arpa\"\n  node \"tsf-crest-01\" appliance=\"marker\" core=\"te_core_c3_pro\" {\n    pods \"pod_geotech\" \"pod_radar\"\n    location lat=-22.3120 lon=-68.8940 alt-m=3120.0\n  }\n  workload \"gistm-rtk-slope\" targets=\"tsf-crest-01\" { brick \"mining_gistm_rtk\" below-soc-pct 20 }\n}\n",
+                )
+            } else if lower.contains("canal") || lower.contains("irrigation") || lower.contains("timber") {
+                (
+                    "ag_timber",
+                    "san-joaquin-canal-timber.kdl",
+                    "corridor \"san-joaquin-canal-timber\" {\n  region \"us-west-valley\"\n  dark-store-days 14\n  trust-domain \"ag.district.thermoedge.arpa\"\n  node \"headgate-01\" appliance=\"marker\" core=\"te_core_c3_pro\" {\n    pods \"pod_illuminator\" \"pod_fieldbus\" \"pod_wx\"\n    location lat=36.7420 lon=-119.7820 alt-m=92.0\n  }\n  workload \"canal-frost-watch\" targets=\"headgate-01\" { brick \"ag_canal_timber\" below-soc-pct 22 }\n}\n",
+                )
+            } else if lower.contains("perimeter") || lower.contains("port") || lower.contains("civic") {
+                (
+                    "civic_perimeter",
+                    "harbor-civic-zero-pii.kdl",
+                    "corridor \"harbor-civic-zero-pii\" {\n  region \"us-west-port\"\n  dark-store-days 5\n  trust-domain \"civic.port.thermoedge.arpa\"\n  node \"drone-watch-04\" appliance=\"marker\" core=\"te_core_c3_pro\" {\n    pods \"pod_sdr\" \"pod_radar\"\n    location lat=34.4098 lon=-119.6760 alt-m=16.0\n  }\n  workload \"civic-zero-pii\" targets=\"drone-watch-04\" { brick \"civic_zero_pii_perimeter\" below-soc-pct 20 }\n}\n",
+                )
+            } else if lower.contains("comms") || lower.contains("switchboard") || lower.contains("sip") || lower.contains("byoc") || lower.contains("conferenc") || lower.contains("kvm") || lower.contains("ptt") || lower.contains("vod") || lower.contains("resort") {
+                (
+                    "comms_enclave",
+                    "sovereign-comms-enclave.kdl",
+                    "corridor \"sovereign-comms-enclave\" {\n  region \"us-enclave-edge\"\n  dark-store-days 7\n  trust-domain \"comms.enclave.thermoedge.arpa\"\n  node \"comms-vault-01\" appliance=\"vault\" core=\"te_core_c3_pro\" {\n    pods \"pod_sdr\" \"pod_radar\"\n    location lat=34.4125 lon=-119.6900 alt-m=24.0\n  }\n  node \"comms-span-02\" appliance=\"span\" core=\"te_core_c4_max\" {\n    pods \"pod_sdr\" \"pod_sight\"\n    location lat=34.4162 lon=-119.6835 alt-m=38.0\n  }\n  link \"vault-to-span\" endpoints=\"comms-vault-01,comms-span-02\" { policy \"urgent_latency\" sla-max-s 0.4 }\n  workload \"sovereign-comms-sfu\" targets=\"comms-vault-01,comms-span-02\" { brick \"civic_zero_pii_perimeter\" below-soc-pct 20 }\n}\n",
+                )
+            } else {
+                (
+                    "highway",
+                    "corridor.kdl",
+                    "corridor \"highway_corridor_v1\" {\n  region \"coastal_temperate\"\n  dark-store-days 14\n  trust-domain \"pqc_ml_dsa_65\"\n\n  node \"beacon-lane-01\" appliance=\"beacon\" core=\"te_core_c0_nano\" {\n    location lat=34.4820 lon=-119.6980 alt-m=840.0\n  }\n\n  node \"marker-mp-44\" appliance=\"marker\" core=\"te_core_c3_pro\" {\n    pods \"pod_wx\" \"pod_radar\"\n    location lat=34.4835 lon=-119.6962 alt-m=852.0\n    mount \"dot_guardrail_post\"\n  }\n\n  link \"lane_to_mp\" endpoints=\"beacon-lane-01,marker-mp-44\" {\n    policy \"uniwireless_pareto\"\n    sla-max-s 2.5\n  }\n}\n",
+                )
+            };
+            let planner_href = format!("/planner/?preset={preset_slug}");
             let answer = format!(
-                "Generated deterministic `corridor.kdl` baseline with battery-first `LTO` dark-store validation, multi-path Pareto failover, and `164 B` wire framing:\n\n```kdl\n{kdl_code}```\n\nRun `thermo plan corridor.kdl` locally or edit live in the Artifact Canvas & [Corridor Planner](/planner/)."
+                "Generated deterministic `corridor.kdl` baseline with battery-first `LTO` dark-store validation, Uniwireless Pareto failover, zero-knowledge payload-blind encryption, and `164 B` wire framing:\n\n```kdl\n{kdl_code}```\n\nRun `thermo init --template {preset_slug} && thermo plan` locally or edit live in the Artifact Canvas & [Corridor Planner]({planner_href})."
             );
             G0Synthesis {
                 answer,
                 actions: vec![
-                    AgentActionLink { label: "Open Corridor Planner".into(), href: "/planner/?preset=highway".into() },
+                    AgentActionLink { label: "Open Corridor Planner".into(), href: planner_href.clone() },
                     AgentActionLink { label: "Copy Developer Blueprints".into(), href: "/developers/#blueprints".into() },
                 ],
                 canvas_artifact: Some(AgentCanvasArtifact {
                     kind: "kdl".into(),
-                    title: "highway_corridor_v1.kdl".into(),
+                    title: tpl_name.to_string(),
                     filename: "corridor.kdl".into(),
                     code: kdl_code.to_string(),
-                    launch_url: "/planner/?preset=highway".into(),
+                    launch_url: planner_href,
                 }),
                 proposed_action: None,
             }
