@@ -440,6 +440,21 @@ pub fn model_catalog() -> Vec<ModelCatalogEntry> {
             raw_equiv_kb: 2048.0,
             recommended_brick: "gobox_atak_relay",
         },
+        ModelCatalogEntry {
+            id: "grid_arc_fdir_q16",
+            name: "Pre-Fault RF/Current Arc, THD Harmonics & FDIR Classifier",
+            modality: "Radar & RF",
+            pre_gate: "di/dt Rogowski wake",
+            quantization: "Q16 Fixed-Point",
+            params_m: 0.42,
+            compressed_mb: 0.064,
+            ops_per_infer_g: 0.014,
+            layers: 6,
+            min_core: "TE-Core C1 Micro",
+            alert_bytes: 48,
+            raw_equiv_kb: 96.0,
+            recommended_brick: "grid_fdir_harmonics",
+        },
     ]
 }
 
@@ -1320,7 +1335,7 @@ mod tests {
     #[test]
     fn model_catalog_has_twelve_entries_and_joint_comms_pricing() {
         let catalog = model_catalog();
-        assert_eq!(catalog.len(), 12);
+        assert_eq!(catalog.len(), 13);
 
         let fmcw = compute_ai_estimate(&AiEstimateRequest {
             model_preset: "scour_fmcw_radar".to_string(),

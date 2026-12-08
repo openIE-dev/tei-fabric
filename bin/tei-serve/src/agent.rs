@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const BACKEND_AI_DEFAULT_URL: &str = "http://127.0.0.1:9098";
@@ -1188,28 +1188,126 @@ fn curl_executable() -> &'static str {
     }
 }
 
-fn curl_post_json_stdin_blocking(url: &str, body_bytes: &[u8], timeout_secs: u64) -> Option<Vec<u8>> {
+static BACKEND_AI_COOKIE_CACHE: OnceLock<Mutex<Option<(String, Instant)>>> = OnceLock::new();
+const BACKEND_AI_COOKIE_TTL_SECS: u64 = 6 * 3600;
+
+fn is_valid_cookie_kv(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.contains('=')
+        && !raw
+            .bytes()
+            .any(|b| b <= 0x1F || b == 0x7F || b == b'"' || b == b';')
+}
+
+fn parse_set_cookie_kv(headers_and_body: &str) -> Option<String> {
+    for line in headers_and_body.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((name, val)) = trimmed.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("set-cookie") {
+                let kv = val.split(';').next().unwrap_or("").trim();
+                if is_valid_cookie_kv(kv) {
+                    return Some(kv.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn get_backend_ai_cookie_blocking(force_refresh: bool) -> Option<String> {
+    if let Ok(env_cookie) = std::env::var("TEI_BACKEND_AI_COOKIE") {
+        let trimmed = env_cookie.trim();
+        if is_valid_cookie_kv(trimmed) {
+            return Some(trimmed.to_string());
+        }
+    }
+    let cache = BACKEND_AI_COOKIE_CACHE.get_or_init(|| Mutex::new(None));
+    if !force_refresh {
+        if let Ok(guard) = cache.lock() {
+            if let Some((ref kv, fetched_at)) = *guard {
+                if fetched_at.elapsed().as_secs() < BACKEND_AI_COOKIE_TTL_SECS {
+                    return Some(kv.clone());
+                }
+            }
+        }
+    }
+    let visitor_url = format!("{}/api/auth/visitor", backend_ai_base_url());
+    let out = Command::new(curl_executable())
+        .args([
+            "-i",
+            "-sS",
+            "--max-time",
+            "5",
+            "--max-redirs",
+            "0",
+            "-H",
+            "Content-Type: application/json",
+            "-X",
+            "POST",
+            &visitor_url,
+            "-d",
+            "{}",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let kv = parse_set_cookie_kv(&text)?;
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((kv.clone(), Instant::now()));
+    }
+    Some(kv)
+}
+
+async fn get_backend_ai_cookie_async(force_refresh: bool) -> Option<String> {
+    tokio::task::spawn_blocking(move || get_backend_ai_cookie_blocking(force_refresh))
+        .await
+        .ok()
+        .flatten()
+}
+
+fn curl_post_json_stdin_blocking_once(
+    url: &str,
+    body_bytes: &[u8],
+    timeout_secs: u64,
+    cookie: Option<&str>,
+) -> Option<Vec<u8>> {
     let timeout_str = timeout_secs.to_string();
+    let mut args = vec![
+        "-fsS".to_string(),
+        "--max-time".to_string(),
+        timeout_str,
+        "--max-redirs".to_string(),
+        "0".to_string(),
+        "-H".to_string(),
+        "Expect:".to_string(),
+        "-H".to_string(),
+        "Content-Type: application/json".to_string(),
+    ];
+    if let Some(c) = cookie.filter(|s| is_valid_cookie_kv(s)) {
+        args.push("-b".to_string());
+        args.push(c.to_string());
+    }
+    args.extend([
+        "-X".to_string(),
+        "POST".to_string(),
+        url.to_string(),
+        "--data-binary".to_string(),
+        "@-".to_string(),
+    ]);
     let mut cmd = Command::new(curl_executable());
-    cmd.args([
-        "-fsS",
-        "--max-time",
-        &timeout_str,
-        "--max-redirs",
-        "0",
-        "-H",
-        "Expect:",
-        "-H",
-        "Content-Type: application/json",
-        "-X",
-        "POST",
-        url,
-        "--data-binary",
-        "@-",
-    ])
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null());
+    cmd.args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
 
     let mut child = cmd.spawn().ok()?;
     if let Some(mut stdin) = child.stdin.take() {
@@ -1223,10 +1321,43 @@ fn curl_post_json_stdin_blocking(url: &str, body_bytes: &[u8], timeout_secs: u64
     Some(out.stdout)
 }
 
-async fn curl_get_json_async(url: &str, timeout_secs: u64) -> Option<serde_json::Value> {
+fn curl_post_json_stdin_blocking(url: &str, body_bytes: &[u8], timeout_secs: u64) -> Option<Vec<u8>> {
+    let use_cookie = url.starts_with(&backend_ai_base_url());
+    let cookie = if use_cookie {
+        get_backend_ai_cookie_blocking(false)
+    } else {
+        None
+    };
+    if let Some(res) = curl_post_json_stdin_blocking_once(url, body_bytes, timeout_secs, cookie.as_deref()) {
+        return Some(res);
+    }
+    if use_cookie {
+        let fresh = get_backend_ai_cookie_blocking(true);
+        return curl_post_json_stdin_blocking_once(url, body_bytes, timeout_secs, fresh.as_deref());
+    }
+    None
+}
+
+async fn curl_get_json_once_async(
+    url: &str,
+    timeout_secs: u64,
+    cookie: Option<&str>,
+) -> Option<serde_json::Value> {
     let timeout_str = timeout_secs.to_string();
+    let mut args = vec![
+        "-fsS".to_string(),
+        "--max-time".to_string(),
+        timeout_str,
+        "--max-redirs".to_string(),
+        "0".to_string(),
+    ];
+    if let Some(c) = cookie.filter(|s| is_valid_cookie_kv(s)) {
+        args.push("-b".to_string());
+        args.push(c.to_string());
+    }
+    args.push(url.to_string());
     let out = tokio::process::Command::new(curl_executable())
-        .args(["-fsS", "--max-time", &timeout_str, "--max-redirs", "0", url])
+        .args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -1239,54 +1370,114 @@ async fn curl_get_json_async(url: &str, timeout_secs: u64) -> Option<serde_json:
     serde_json::from_slice(&out.stdout).ok()
 }
 
-async fn curl_post_json_async(
+async fn curl_get_json_async(url: &str, timeout_secs: u64) -> Option<serde_json::Value> {
+    let use_cookie = url.starts_with(&backend_ai_base_url());
+    let cookie = if use_cookie {
+        get_backend_ai_cookie_async(false).await
+    } else {
+        None
+    };
+    if let Some(v) = curl_get_json_once_async(url, timeout_secs, cookie.as_deref()).await {
+        return Some(v);
+    }
+    if use_cookie {
+        let fresh = get_backend_ai_cookie_async(true).await;
+        return curl_get_json_once_async(url, timeout_secs, fresh.as_deref()).await;
+    }
+    None
+}
+
+async fn curl_post_bytes_once_async(
     url: &str,
-    payload: &serde_json::Value,
+    body_bytes: &[u8],
     timeout_secs: u64,
-) -> Result<serde_json::Value, String> {
+    cookie: Option<&str>,
+    label: &str,
+) -> Result<Vec<u8>, String> {
     use tokio::io::AsyncWriteExt;
 
-    let body_bytes = serde_json::to_vec(payload).map_err(|e| format!("serialize failed: {e}"))?;
     let timeout_str = timeout_secs.to_string();
+    let mut args = vec![
+        "-fsS".to_string(),
+        "--max-time".to_string(),
+        timeout_str,
+        "--max-redirs".to_string(),
+        "0".to_string(),
+        "-H".to_string(),
+        "Expect:".to_string(),
+        "-H".to_string(),
+        "Content-Type: application/json".to_string(),
+    ];
+    if let Some(c) = cookie.filter(|s| is_valid_cookie_kv(s)) {
+        args.push("-b".to_string());
+        args.push(c.to_string());
+    }
+    args.extend([
+        "-X".to_string(),
+        "POST".to_string(),
+        url.to_string(),
+        "--data-binary".to_string(),
+        "@-".to_string(),
+    ]);
     let mut child = tokio::process::Command::new(curl_executable())
-        .args([
-            "-fsS",
-            "--max-time",
-            &timeout_str,
-            "--max-redirs",
-            "0",
-            "-H",
-            "Expect:",
-            "-H",
-            "Content-Type: application/json",
-            "-X",
-            "POST",
-            url,
-            "--data-binary",
-            "@-",
-        ])
+        .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("backend transport spawn failed: {e}"))?;
+        .map_err(|e| format!("{label} transport spawn failed: {e}"))?;
 
     if let Some(mut stdin) = child.stdin.take() {
         stdin
-            .write_all(&body_bytes)
+            .write_all(body_bytes)
             .await
-            .map_err(|e| format!("backend transport write failed: {e}"))?;
+            .map_err(|e| format!("{label} transport write failed: {e}"))?;
         let _ = stdin.shutdown().await;
     }
     let out = child
         .wait_with_output()
         .await
-        .map_err(|e| format!("backend transport wait failed: {e}"))?;
+        .map_err(|e| format!("{label} transport wait failed: {e}"))?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         return Err(format!("upstream status {}: {}", out.status, stderr.trim()));
     }
-    serde_json::from_slice(&out.stdout).map_err(|e| format!("invalid upstream json: {e}"))
+    Ok(out.stdout)
+}
+
+async fn curl_post_bytes_with_session_async(
+    url: &str,
+    payload: &serde_json::Value,
+    timeout_secs: u64,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    let body_bytes = serde_json::to_vec(payload).map_err(|e| format!("serialize failed: {e}"))?;
+    let use_cookie = url.starts_with(&backend_ai_base_url());
+    let cookie = if use_cookie {
+        get_backend_ai_cookie_async(false).await
+    } else {
+        None
+    };
+    match curl_post_bytes_once_async(url, &body_bytes, timeout_secs, cookie.as_deref(), label).await {
+        Ok(bytes) => Ok(bytes),
+        Err(first_err) if use_cookie => {
+            let fresh = get_backend_ai_cookie_async(true).await;
+            if fresh.is_some() {
+                return curl_post_bytes_once_async(url, &body_bytes, timeout_secs, fresh.as_deref(), label).await;
+            }
+            Err(first_err)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+async fn curl_post_json_async(
+    url: &str,
+    payload: &serde_json::Value,
+    timeout_secs: u64,
+) -> Result<serde_json::Value, String> {
+    let stdout = curl_post_bytes_with_session_async(url, payload, timeout_secs, "backend").await?;
+    serde_json::from_slice(&stdout).map_err(|e| format!("invalid upstream json: {e}"))
 }
 
 async fn curl_post_binary_async(
@@ -1294,51 +1485,11 @@ async fn curl_post_binary_async(
     payload: &serde_json::Value,
     timeout_secs: u64,
 ) -> Result<Vec<u8>, String> {
-    use tokio::io::AsyncWriteExt;
-
-    let body_bytes = serde_json::to_vec(payload).map_err(|e| format!("serialize failed: {e}"))?;
-    let timeout_str = timeout_secs.to_string();
-    let mut child = tokio::process::Command::new(curl_executable())
-        .args([
-            "-fsS",
-            "--max-time",
-            &timeout_str,
-            "--max-redirs",
-            "0",
-            "-H",
-            "Expect:",
-            "-H",
-            "Content-Type: application/json",
-            "-X",
-            "POST",
-            url,
-            "--data-binary",
-            "@-",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("tts transport spawn failed: {e}"))?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(&body_bytes)
-            .await
-            .map_err(|e| format!("tts transport write failed: {e}"))?;
-        let _ = stdin.shutdown().await;
-    }
-    let out = child
-        .wait_with_output()
-        .await
-        .map_err(|e| format!("tts transport wait failed: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("tts upstream failed ({})", out.status));
-    }
-    if out.stdout.is_empty() {
+    let stdout = curl_post_bytes_with_session_async(url, payload, timeout_secs, "tts").await?;
+    if stdout.is_empty() {
         return Err("empty audio response".into());
     }
-    Ok(out.stdout)
+    Ok(stdout)
 }
 
 fn post_json_curl_with_optional_auth(
