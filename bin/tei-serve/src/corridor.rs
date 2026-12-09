@@ -530,6 +530,21 @@ pub fn model_catalog() -> Vec<ModelCatalogEntry> {
             raw_equiv_kb: 128.0,
             recommended_brick: "home_zerowire_safety",
         },
+        ModelCatalogEntry {
+            id: "handset_neural_codec_q16",
+            name: "1.8 kbps Neural Speech Codec & Crew Auracast PTT Gate",
+            modality: "Compact Voice/CoT",
+            pre_gate: "VAD syllable & PTT key trigger",
+            quantization: "Q16 Fixed-Point",
+            params_m: 0.65,
+            compressed_mb: 0.14,
+            ops_per_infer_g: 0.028,
+            layers: 8,
+            min_core: "TE-Core C1 Micro+",
+            alert_bytes: 48,
+            raw_equiv_kb: 192.0,
+            recommended_brick: "handset_ptt_bridge",
+        },
     ]
 }
 
@@ -1349,6 +1364,53 @@ fn preset_nodes(preset: &str) -> (&'static str, Vec<PresetNodeSpec>) {
                 },
             ],
         ),
+        "handset_mesh" => (
+            "handset_mesh",
+            vec![
+                PresetNodeSpec {
+                    id: "hearth-hub-01",
+                    appliance: "ThermoHearth ESS",
+                    core: "TE-Core C4 Max",
+                    battery_wh: 15000.0,
+                    pv_peak_w: 2400.0,
+                    grid_powered: true,
+                    idle_w: 18.0,
+                    sleep_w: 0.85,
+                    primary_medium: "UnifiedPush + RFC 3261 SIP/SRTP",
+                    failover_medium: "HaLow + Orbit Gateway",
+                    power_state: "S3_BURST",
+                    badge: "[LOCAL-REGISTRAR]",
+                },
+                PresetNodeSpec {
+                    id: "crew-sleeve-01",
+                    appliance: "ThermoSleeve RF",
+                    core: "TE-Core C1 Micro",
+                    battery_wh: 48.0,
+                    pv_peak_w: 0.65,
+                    grid_powered: false,
+                    idle_w: 0.018,
+                    sleep_w: 0.004,
+                    primary_medium: "Qi2 USB-C + DECT NR+ + HaLow",
+                    failover_medium: "Sub-GHz 1.8 kbps Neural Speech",
+                    power_state: "S2_RELAY",
+                    badge: "[HANDSET-SLED]",
+                },
+                PresetNodeSpec {
+                    id: "crew-ear-01",
+                    appliance: "ThermoBuds PTT",
+                    core: "TE-Core C0 Nano",
+                    battery_wh: 18.0,
+                    pv_peak_w: 0.25,
+                    grid_powered: false,
+                    idle_w: 0.0045,
+                    sleep_w: 0.0008,
+                    primary_medium: "BLE LE Audio LC3 / Auracast",
+                    failover_medium: "1.9 GHz DECT NR+ Autonomous",
+                    power_state: "S1_HARVEST",
+                    badge: "[AURACAST-PTT]",
+                },
+            ],
+        ),
         _ => (
             "highway",
             vec![
@@ -1719,9 +1781,9 @@ mod tests {
     }
 
     #[test]
-    fn model_catalog_has_eighteen_entries_and_joint_comms_pricing() {
+    fn model_catalog_has_nineteen_entries_and_joint_comms_pricing() {
         let catalog = model_catalog();
-        assert_eq!(catalog.len(), 18);
+        assert_eq!(catalog.len(), 19);
 
         let fmcw = compute_ai_estimate(&AiEstimateRequest {
             model_preset: "scour_fmcw_radar".to_string(),

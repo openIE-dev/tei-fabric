@@ -838,6 +838,12 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                     "thermo-zero-wire-home.kdl",
                     "corridor \"thermo-zero-wire-home\" {\n  region \"residential-microgrid\"\n  dark-store-days 7\n  trust-domain \"home.enclave.thermoedge.arpa\"\n  node \"hearth-ess-01\" appliance=\"hearth_ess\" core=\"te_core_c4_max\" {\n    pods \"pod_grid\" \"pod_home_bus\"\n    location lat=34.4262 lon=-119.7021 alt-m=42.0\n  }\n  node \"hall-switch-01\" appliance=\"zero_switch\" core=\"te_core_c0_nano\" {\n    pods \"pod_home_bus\"\n    location lat=34.42622 lon=-119.70202 alt-m=43.2\n  }\n  link \"switch-to-hearth\" endpoints=\"hall-switch-01,hearth-ess-01\" { policy \"urgent_latency\" sla-max-s 0.2 }\n  workload \"home-microgrid\" targets=\"hearth-ess-01\" { brick \"home_microgrid_ems\" below-soc-pct 18 }\n}\n",
                 )
+            } else if lower.contains("handset") || lower.contains("phone") || lower.contains("headset") || lower.contains("auracast") || lower.contains("sleeve") || lower.contains("ear") || lower.contains("ptt") || lower.contains("dect") {
+                (
+                    "handset_mesh",
+                    "thermo-handset-mesh.kdl",
+                    "corridor \"thermo-handset-mesh\" {\n  region \"open-handset-auracast\"\n  dark-store-days 7\n  trust-domain \"handset.enclave.thermoedge.arpa\"\n  node \"hearth-hub-01\" appliance=\"hearth_ess\" core=\"te_core_c4_max\" {\n    pods \"pod_home_bus\" \"pod_handset\"\n    location lat=34.4262 lon=-119.7021 alt-m=42.0\n  }\n  node \"crew-sleeve-01\" appliance=\"handset_sled\" core=\"te_core_c1_micro\" {\n    pods \"pod_handset\"\n    location lat=34.4265 lon=-119.7012 alt-m=44.0\n  }\n  link \"sleeve-to-hub\" endpoints=\"crew-sleeve-01,hearth-hub-01\" { policy \"urgent_latency\" sla-max-s 0.2 }\n  workload \"handset-ptt\" targets=\"hearth-hub-01,crew-sleeve-01\" { brick \"handset_ptt_bridge\" below-soc-pct 15 }\n}\n",
+                )
             } else {
                 (
                     "highway",
@@ -1079,17 +1085,46 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
             }
         }
         _ => {
+            if lower.contains("showcase")
+                || lower.contains("if you implement")
+                || lower.contains("hotel")
+                || lower.contains("resort")
+                || lower.contains("golf")
+                || lower.contains("driverless")
+                || lower.contains("robotaxi")
+                || lower.contains("ride-hail")
+                || lower.contains("mobility fleet")
+                || lower.contains("quest 3")
+                || lower.contains("visionos")
+            {
+                let answer = concat!(
+                    "**Paywall-Free Multi-Device Showcase & 'If You Implement' Value Discovery (`/showcase/`):**\n\n",
+                    "- **Five Paywall-Free App Surfaces:** Native/PWA & XR twins for **iOS (iPhone LiDAR + UWB)**, **iPadOS (iPad Property Polygon Twin)**, **Android / Open AOSP (USB-C RF Scanner)**, **visionOS (Volumetric Sandtable)**, and **Quest 3 (`Horizon OS` Full-Color Passthrough)**.\n",
+                    "- **Hospitality, Golf & Mobility Flywheel:** Eliminates zero-wire hotel guestroom rewiring (~USD 4,750/rm/yr energy + IT bleed across ~23.7M rooms), golf fairway trenching + cellular cart GPS across 38,081 courses, 5-25 TB/day autonomous vehicle 60 GHz depot log offload + 14 mm RTK, and dual-SIM ride-hail telematics — while turning hotel porte-cocheres and golf resorts into paid co-lease UWB & fast-charge hubs.\n",
+                    "- **Seamless Funnel:** Demo live fleet telemetry, outbreak outage survival drills, and spatial XR hardware placement with zero login, then unlock live `ML-DSA-65` writes in **Fleet Console**, **Corridor Planner**, or **Partner Brief** via **Passkey**."
+                ).to_string();
+                return G0Synthesis {
+                    answer,
+                    actions: vec![
+                        AgentActionLink { label: "Launch Paywall-Free Showcase".into(), href: "/showcase/".into() },
+                        AgentActionLink { label: "Open Handsets & Headsets".into(), href: "/handsets/".into() },
+                        AgentActionLink { label: "Sign In (Passkey)".into(), href: "/login/".into() },
+                    ],
+                    canvas_artifact: None,
+                    proposed_action: None,
+                };
+            }
             let models = model_catalog();
             let answer = format!(
-                "**ThermoEdge Architectural Overview:**\n\n- **Hardware:** Nine turnkey field appliances (`Beacon`, `Bulb`, `Marker`, `Span`, `Buoy`, `Go-Box`, `Orbit Hex Tile`, `DevKit`, `Tag`) sharing one 60-pin `TE-Bus` and five vendor-agnostic `TE-Core C0–C4` envelopes ([Gear Catalog](/gear/)).\n- **Downloadable RF & Bench Suite:** Pure-Rust `ThermoEdge Wave`, `ThermoEdge Bench`, and `thermo` CLI ([Apps Suite](/apps/)).\n- **Physical AI Hub:** `{}` compact edge & ternary models priced jointly for compute + `48 B` radio TX joules ([Models Hub](/models/)).",
+                "**ThermoEdge Architectural Overview:**\n\n- **Hardware:** Turnkey field, zero-wire home microgrid, and open handset appliances (`Marker`, `Bulb`, `Span`, `ThermoHearth ESS`, `ThermoSleeve RF`, `ThermoBuds`) sharing one `TE-Bus` ([Gear Catalog](/gear/)).\n- **Paywall-Free Multi-Device Showcase:** Try \"If You Implement\" ROI & Fleet Twins across `iOS`, `iPadOS`, `Android`, `visionOS`, and `Quest 3` ([Showcase](/showcase/)).\n- **Downloadable RF & Bench Suite:** Pure-Rust `ThermoEdge Wave`, `ThermoEdge Bench`, and `thermo` CLI ([Apps Suite](/apps/)).\n- **Physical AI Hub:** `{}` compact edge & ternary models priced jointly for compute + `48 B` radio TX joules ([Models Hub](/models/)).",
                 models.len()
             );
             G0Synthesis {
                 answer,
                 actions: vec![
+                    AgentActionLink { label: "Open Paywall-Free Showcase".into(), href: "/showcase/".into() },
                     AgentActionLink { label: "Explore Pure-Rust Apps".into(), href: "/apps/".into() },
-                    AgentActionLink { label: "Browse Gear".into(), href: "/gear/".into() },
-                    AgentActionLink { label: "Explore 12 AI Models".into(), href: "/models/".into() },
+                    AgentActionLink { label: "Explore AI Models".into(), href: "/models/".into() },
                 ],
                 canvas_artifact: None,
                 proposed_action: None,

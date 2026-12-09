@@ -602,6 +602,48 @@ const APPLIANCES: &[ApplianceTemplate] = &[
         fin_area_cm2: 190.0,
         chassis_mass_g: 295.0,
     },
+    ApplianceTemplate {
+        id: "handset_sled",
+        name: "ThermoSleeve RF",
+        default_core: "te_core_c1_micro",
+        default_pods: &["pod_handset"],
+        dims_mm: [104.0, 66.0, 9.2],
+        wall_mm: 1.4,
+        board_mm: [54.0, 42.0],
+        material: "CNC 6061-T6 Spine + Qi2 Magnetic Ring Array",
+        yield_mpa: 276.0,
+        e_gpa: 68.9,
+        density_g_cm3: 2.70,
+        process_dfm: "3-Axis Ultra-Thin Pocket Rail + Tactile Silicone PTT/SOS",
+        ip_rating: "IP67 Pocket / Rain",
+        primary_band: "915 MHz Sub-GHz + 908 MHz HaLow + 1.9 GHz DECT NR+",
+        antenna_topology: "Laser-Direct-Structured Perimeter Loop + USB-C UAC2 Host",
+        peak_gain_dbi: 1.2,
+        beamwidth_deg: 290.0,
+        fin_area_cm2: 112.0,
+        chassis_mass_g: 118.0,
+    },
+    ApplianceTemplate {
+        id: "ear_bridge",
+        name: "ThermoBuds PTT",
+        default_core: "te_core_c0_nano",
+        default_pods: &["pod_handset"],
+        dims_mm: [128.0, 98.0, 22.0],
+        wall_mm: 1.5,
+        board_mm: [28.0, 18.0],
+        material: "Ti-Ni Memory Neckband + Overmolded Acoustic Housing",
+        yield_mpa: 410.0,
+        e_gpa: 65.0,
+        density_g_cm3: 2.15,
+        process_dfm: "Insert-Molded Ti-Ni Flex Band + Sealed Directional Boom",
+        ip_rating: "IP67 Sweat & Washdown",
+        primary_band: "BLE 5.4 LE Audio LC3 / Auracast + 1.9 GHz DECT NR+",
+        antenna_topology: "Collar-Balanced Chip Ceramic + Dual Mic Beamformer",
+        peak_gain_dbi: 0.4,
+        beamwidth_deg: 310.0,
+        fin_area_cm2: 46.0,
+        chassis_mass_g: 48.0,
+    },
 ];
 
 #[derive(Clone, Copy)]
@@ -668,6 +710,10 @@ fn find_appliance(req: &CadSynthesizeRequest, lower: &str) -> &'static Appliance
         by_id("fire_sentinel")
     } else if lower.contains("load_socket") || lower.contains("thermosocket") || lower.contains("arc-fault") || lower.contains("socket relay") {
         by_id("load_socket")
+    } else if lower.contains("handset_sled") || lower.contains("thermosleeve") || lower.contains("phone sled") {
+        by_id("handset_sled")
+    } else if lower.contains("ear_bridge") || lower.contains("thermobuds") || lower.contains("auracast") || lower.contains("headset") {
+        by_id("ear_bridge")
     } else if lower.contains("orbit") || lower.contains("hex") || lower.contains("space") || lower.contains("leo") || lower.contains("satellite") {
         by_id("orbit_hex_tile")
     } else if lower.contains("buoy") || lower.contains("subsea") || lower.contains("ocean") || lower.contains("maritime") || lower.contains("hydrostatic") {
@@ -747,6 +793,10 @@ fn resolve_pods(req: &CadSynthesizeRequest, app: &ApplianceTemplate, lower: &str
         ("nilm", "pod_home_bus"),
         ("microgrid", "pod_home_bus"),
         ("hearth", "pod_home_bus"),
+        ("handset", "pod_handset"),
+        ("auracast", "pod_handset"),
+        ("lc3", "pod_handset"),
+        ("dect", "pod_handset"),
     ] {
         if lower.contains(kw) && !pods.iter().any(|p| p == id) {
             pods.push(id.to_string());
@@ -768,6 +818,7 @@ fn pod_power_mw(id: &str) -> f64 {
         "pod_subsea" => 920.0,
         "pod_illuminator" => 95.0,
         "pod_home_bus" => 45.0,
+        "pod_handset" => 32.0,
         _ => 100.0,
     }
 }
