@@ -500,6 +500,36 @@ pub fn model_catalog() -> Vec<ModelCatalogEntry> {
             raw_equiv_kb: 512.0,
             recommended_brick: "mining_gistm_rtk",
         },
+        ModelCatalogEntry {
+            id: "home_nilm_arc_ems_q16",
+            name: "Residential Hearth NILM, Series-Arc & Microgrid EMS Classifier",
+            modality: "Grid & Industrial",
+            pre_gate: "20-bit per-outlet shunt gate",
+            quantization: "Q16 Fixed-Point",
+            params_m: 0.42,
+            compressed_mb: 0.064,
+            ops_per_infer_g: 0.015,
+            layers: 6,
+            min_core: "TE-Core C1 Micro+",
+            alert_bytes: 48,
+            raw_equiv_kb: 256.0,
+            recommended_brick: "home_microgrid_ems",
+        },
+        ModelCatalogEntry {
+            id: "home_smoke_co_radar_q16",
+            name: "Zero-Wire Smoke/CO Pyrolysis, Leak & 60 GHz Fall Sentinel",
+            modality: "Sub-mW Sentinels",
+            pre_gate: "Dual-wave optical + acoustic gate",
+            quantization: "Q16 Fixed-Point",
+            params_m: 0.24,
+            compressed_mb: 0.036,
+            ops_per_infer_g: 0.008,
+            layers: 5,
+            min_core: "TE-Core C0 Nano",
+            alert_bytes: 48,
+            raw_equiv_kb: 128.0,
+            recommended_brick: "home_zerowire_safety",
+        },
     ]
 }
 
@@ -1272,6 +1302,53 @@ fn preset_nodes(preset: &str) -> (&'static str, Vec<PresetNodeSpec>) {
                 },
             ],
         ),
+        "zero_wire_home" => (
+            "zero_wire_home",
+            vec![
+                PresetNodeSpec {
+                    id: "hearth-ess-01",
+                    appliance: "ThermoHearth ESS",
+                    core: "TE-Core C4 Max",
+                    battery_wh: 15000.0,
+                    pv_peak_w: 2400.0,
+                    grid_powered: true,
+                    idle_w: 18.0,
+                    sleep_w: 0.85,
+                    primary_medium: "Wi-Fi 7 + HaLow + <6.2 ms ATS",
+                    failover_medium: "Tri-Fuel DC + Corridor Bridge",
+                    power_state: "S3_BURST",
+                    badge: "[PHYSICAL-SILICON]",
+                },
+                PresetNodeSpec {
+                    id: "hall-switch-01",
+                    appliance: "ThermoSwitch Zero-Wire",
+                    core: "TE-Core C0 Nano",
+                    battery_wh: 12.0,
+                    pv_peak_w: 0.16,
+                    grid_powered: false,
+                    idle_w: 0.000015,
+                    sleep_w: 0.000005,
+                    primary_medium: "220 uJ Kinetic ISO 14543 Sub-GHz",
+                    failover_medium: "Indoor PV + BLE Mesh",
+                    power_state: "S1_HARVEST",
+                    badge: "[ZERO-WIRE-KINETIC]",
+                },
+                PresetNodeSpec {
+                    id: "hall-fire-01",
+                    appliance: "ThermoSafe Alarm",
+                    core: "TE-Core C1 Micro",
+                    battery_wh: 64.0,
+                    pv_peak_w: 0.25,
+                    grid_powered: false,
+                    idle_w: 0.0045,
+                    sleep_w: 0.0012,
+                    primary_medium: "15-Yr LTO + Sub-GHz Life-Safety",
+                    failover_medium: "85 dBA Room Voice + Corridor",
+                    power_state: "S2_RELAY",
+                    badge: "[BARE-METAL-EL2-BSP]",
+                },
+            ],
+        ),
         _ => (
             "highway",
             vec![
@@ -1642,9 +1719,9 @@ mod tests {
     }
 
     #[test]
-    fn model_catalog_has_twelve_entries_and_joint_comms_pricing() {
+    fn model_catalog_has_eighteen_entries_and_joint_comms_pricing() {
         let catalog = model_catalog();
-        assert_eq!(catalog.len(), 16);
+        assert_eq!(catalog.len(), 18);
 
         let fmcw = compute_ai_estimate(&AiEstimateRequest {
             model_preset: "scour_fmcw_radar".to_string(),

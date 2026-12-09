@@ -44,6 +44,7 @@ mod calib;
 mod comms;
 mod corridor;
 mod fleet_twin;
+mod home;
 
 /// One pending chunked upload. Lives only until the final chunk arrives or
 /// the GC sweep drops it.
@@ -1692,6 +1693,9 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/api/comms/catalog", get(comms::get_comms_catalog))
         .route("/api/comms/plan", post(comms::post_comms_plan))
         .route("/api/comms/voice-turn", post(comms::post_comms_voice_turn))
+        .route("/api/home/catalog", get(home::get_home_catalog))
+        .route("/api/home/plan", post(home::post_home_plan))
+        .route("/api/home/drill", post(home::post_home_drill))
         .route("/api/cad/catalog", get(cad_synth::get_cad_catalog))
         .route("/api/cad/synthesize", post(cad_synth::post_cad_synthesize))
         .route("/api/cad/fab-pack", post(cad_synth::post_cad_fab_pack))

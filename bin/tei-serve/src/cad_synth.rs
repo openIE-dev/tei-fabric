@@ -392,6 +392,216 @@ const APPLIANCES: &[ApplianceTemplate] = &[
         fin_area_cm2: 310.0,
         chassis_mass_g: 390.0,
     },
+    ApplianceTemplate {
+        id: "hearth_ess",
+        name: "ThermoHearth ESS",
+        default_core: "te_core_c4_max",
+        default_pods: &["pod_home_bus", "pod_fieldbus"],
+        dims_mm: [640.0, 480.0, 220.0],
+        wall_mm: 3.5,
+        board_mm: [180.0, 140.0],
+        material: "Powder-Coated 5052-H32 Aluminum + LTO/LFP Thermal Tray",
+        yield_mpa: 193.0,
+        e_gpa: 70.3,
+        density_g_cm3: 2.68,
+        process_dfm: "Sheet-Metal Brake Enclosure + Vacuum-Brazed Cold Plate",
+        ip_rating: "IP65 Indoor/Garage",
+        primary_band: "IEEE 802.11ah HaLow + Thread/Matter + SunSpec DER",
+        antenna_topology: "Dual Sub-GHz Roof/Garage Whip + 2.4 GHz Patch",
+        peak_gain_dbi: 4.5,
+        beamwidth_deg: 240.0,
+        fin_area_cm2: 6400.0,
+        chassis_mass_g: 42000.0,
+    },
+    ApplianceTemplate {
+        id: "solar_canopy",
+        name: "ThermoSolar Array",
+        default_core: "te_core_c2_standard",
+        default_pods: &["pod_home_bus", "pod_wx"],
+        dims_mm: [1722.0, 1134.0, 35.0],
+        wall_mm: 2.0,
+        board_mm: [95.0, 65.0],
+        material: "Anodized 6063-T5 Frame + Tempered AR Solar Glass",
+        yield_mpa: 145.0,
+        e_gpa: 68.9,
+        density_g_cm3: 2.70,
+        process_dfm: "Extruded Frame + Potted Micro-MPPT Rapid-Shutdown Pod",
+        ip_rating: "IP68 Rooftop / Balcony",
+        primary_band: "SunSpec DER PLC + 915 MHz HaLow Corridor Bridge",
+        antenna_topology: "Under-Frame Slot + Sub-GHz Whip",
+        peak_gain_dbi: 3.2,
+        beamwidth_deg: 210.0,
+        fin_area_cm2: 1850.0,
+        chassis_mass_g: 21500.0,
+    },
+    ApplianceTemplate {
+        id: "tri_gen",
+        name: "ThermoGen Tri-Fuel DC",
+        default_core: "te_core_c3_pro",
+        default_pods: &["pod_home_bus", "pod_fieldbus"],
+        dims_mm: [580.0, 440.0, 490.0],
+        wall_mm: 3.2,
+        board_mm: [140.0, 110.0],
+        material: "Acoustic-Baffled Die-Cast A380 + Steel Muffler Skid",
+        yield_mpa: 159.0,
+        e_gpa: 71.0,
+        density_g_cm3: 2.76,
+        process_dfm: "Die-Cast Acoustic Shell + Integrated 48 V DC PMG Alternator",
+        ip_rating: "IP55 Outdoor Pad",
+        primary_band: "SunSpec DC-Link Bus + HaLow Auto-Start Telemetry",
+        antenna_topology: "Weatherproof Bulkhead Sub-GHz Whip",
+        peak_gain_dbi: 2.8,
+        beamwidth_deg: 280.0,
+        fin_area_cm2: 4200.0,
+        chassis_mass_g: 36500.0,
+    },
+    ApplianceTemplate {
+        id: "power_strip",
+        name: "ThermoStrip & Bank",
+        default_core: "te_core_c3_pro",
+        default_pods: &["pod_home_bus"],
+        dims_mm: [340.0, 138.0, 96.0],
+        wall_mm: 2.8,
+        board_mm: [130.0, 82.0],
+        material: "6061-T6 Extruded Rib + FR-ABSUL94V-0 Cell Bay",
+        yield_mpa: 276.0,
+        e_gpa: 68.9,
+        density_g_cm3: 2.70,
+        process_dfm: "2-Piece Extrusion + Snap-Dock 1024 Wh LFP/LTO Cart",
+        ip_rating: "IP40 Tabletop / Rack",
+        primary_band: "Thread/Matter + Wi-Fi 6 + HaLow + USB-C PD 240 W",
+        antenna_topology: "Internal Dual-Band Ceramic + Sub-GHz Trace",
+        peak_gain_dbi: 2.1,
+        beamwidth_deg: 310.0,
+        fin_area_cm2: 780.0,
+        chassis_mass_g: 8900.0,
+    },
+    ApplianceTemplate {
+        id: "home_bulb",
+        name: "ThermoBulb E26",
+        default_core: "te_core_c2_standard",
+        default_pods: &["pod_home_bus", "pod_radar"],
+        dims_mm: [68.0, 68.0, 128.0],
+        wall_mm: 1.8,
+        board_mm: [48.0, 48.0],
+        material: "Die-Cast Al heatsink + Diffused Optical Polycarbonate",
+        yield_mpa: 159.0,
+        e_gpa: 71.0,
+        density_g_cm3: 2.71,
+        process_dfm: "Threaded E26 Neck + 96 Wh LTO Sleeve + 60 GHz Radar Lens",
+        ip_rating: "IP44 Damp Location",
+        primary_band: "802.11bb Li-Fi + 60 GHz Radar + Thread/HaLow",
+        antenna_topology: "TIR Optical Li-Fi Dome + 60 GHz Patch + Sub-GHz Loop",
+        peak_gain_dbi: 1.5,
+        beamwidth_deg: 240.0,
+        fin_area_cm2: 145.0,
+        chassis_mass_g: 310.0,
+    },
+    ApplianceTemplate {
+        id: "zero_switch",
+        name: "ThermoSwitch Zero-Wire",
+        default_core: "te_core_c0_nano",
+        default_pods: &["pod_home_bus"],
+        dims_mm: [115.0, 70.0, 14.0],
+        wall_mm: 1.6,
+        board_mm: [36.0, 32.0],
+        material: "CNC Matte 6061-T6 Faceplate + Indoor a-Si PV Bezel",
+        yield_mpa: 276.0,
+        e_gpa: 68.9,
+        density_g_cm3: 2.70,
+        process_dfm: "Micro-CNC Plate + 4.8 mm Kinetic Linear Dynamo (ISO/IEC 14543-3-10)",
+        ip_rating: "IP42 Surface Wall Mount",
+        primary_band: "ISO/IEC 14543-3-10 Kinetic Sub-GHz + Thread",
+        antenna_topology: "Perimeter Slot Loop (Zero Wall-Box Backbox)",
+        peak_gain_dbi: 0.8,
+        beamwidth_deg: 320.0,
+        fin_area_cm2: 68.0,
+        chassis_mass_g: 95.0,
+    },
+    ApplianceTemplate {
+        id: "thermo_stat",
+        name: "ThermoStat Zero-Wire",
+        default_core: "te_core_c1_micro",
+        default_pods: &["pod_home_bus", "pod_wx"],
+        dims_mm: [92.0, 92.0, 19.0],
+        wall_mm: 2.0,
+        board_mm: [52.0, 52.0],
+        material: "Brushed 6061-T6 Bezel + E-Paper + Solar/dT Harvesters",
+        yield_mpa: 276.0,
+        e_gpa: 68.9,
+        density_g_cm3: 2.70,
+        process_dfm: "Turned Ring + Flush Wall Puck + Air-Handler Snap Relay",
+        ip_rating: "IP40 Interior",
+        primary_band: "Thread/Matter + ISO/IEC 14543-3-10 + HaLow",
+        antenna_topology: "Rotary-Ring Shielded Meander + VOC/RH Port",
+        peak_gain_dbi: 1.1,
+        beamwidth_deg: 290.0,
+        fin_area_cm2: 96.0,
+        chassis_mass_g: 165.0,
+    },
+    ApplianceTemplate {
+        id: "entry_bell",
+        name: "ThermoBell Entry",
+        default_core: "te_core_c3_pro",
+        default_pods: &["pod_home_bus", "pod_sight", "pod_radar"],
+        dims_mm: [134.0, 48.0, 26.0],
+        wall_mm: 2.4,
+        board_mm: [88.0, 38.0],
+        material: "Bead-Blasted 6061-T6 + Sapphire Lens + Bifacial Solar Trim",
+        yield_mpa: 276.0,
+        e_gpa: 68.9,
+        density_g_cm3: 2.70,
+        process_dfm: "5-Axis Aluminum Housing + Tamper Pogo + 60 GHz Wake Window",
+        ip_rating: "IP66 Exterior Entry",
+        primary_band: "HaLow + UWB Ranging + Local Tier-0 Voice Concierge",
+        antenna_topology: "Top Trim HaLow/Wi-Fi + Dual UWB Patch",
+        peak_gain_dbi: 2.4,
+        beamwidth_deg: 180.0,
+        fin_area_cm2: 140.0,
+        chassis_mass_g: 280.0,
+    },
+    ApplianceTemplate {
+        id: "fire_sentinel",
+        name: "ThermoSafe Alarm",
+        default_core: "te_core_c1_micro",
+        default_pods: &["pod_home_bus", "pod_radar"],
+        dims_mm: [132.0, 132.0, 34.0],
+        wall_mm: 2.2,
+        board_mm: [76.0, 76.0],
+        material: "Flame-Retardant PC/ABS + 15-Yr Sealed LTO Cell Sleeve",
+        yield_mpa: 65.0,
+        e_gpa: 2.4,
+        density_g_cm3: 1.22,
+        process_dfm: "Snap Ceiling Bayonet + Dual-Wave Smoke/CO Chamber + 60 GHz",
+        ip_rating: "IP42 Ceiling / Hall",
+        primary_band: "HaLow Life-Safety Mesh + Thread + 85 dBA Voice Evac",
+        antenna_topology: "Ceiling-Plane Patch + Omnidirectional HaLow Ring",
+        peak_gain_dbi: 1.8,
+        beamwidth_deg: 330.0,
+        fin_area_cm2: 110.0,
+        chassis_mass_g: 245.0,
+    },
+    ApplianceTemplate {
+        id: "load_socket",
+        name: "ThermoSocket Relay",
+        default_core: "te_core_c2_standard",
+        default_pods: &["pod_home_bus", "pod_fieldbus"],
+        dims_mm: [118.0, 72.0, 38.0],
+        wall_mm: 2.4,
+        board_mm: [58.0, 44.0],
+        material: "6061-T6 Junction Canopy + Ceramic SiC MOSFET Busbar",
+        yield_mpa: 276.0,
+        e_gpa: 68.9,
+        density_g_cm3: 2.70,
+        process_dfm: "Snap-In Canopy/Outlet Block + <2 ms Series Arc SSR",
+        ip_rating: "IP44 Junction / Outlet",
+        primary_band: "ISO/IEC 14543-3-10 Bind + HaLow + SunSpec Load Shed",
+        antenna_topology: "Front Faceplate Slot (Behind Drywall Flush)",
+        peak_gain_dbi: 1.4,
+        beamwidth_deg: 220.0,
+        fin_area_cm2: 190.0,
+        chassis_mass_g: 295.0,
+    },
 ];
 
 #[derive(Clone, Copy)]
@@ -431,28 +641,49 @@ fn extract_number_before(lower: &str, units: &[&str]) -> Option<f64> {
 }
 
 fn find_appliance(req: &CadSynthesizeRequest, lower: &str) -> &'static ApplianceTemplate {
+    let by_id = |target: &str| APPLIANCES.iter().find(|a| a.id == target).unwrap_or(&APPLIANCES[0]);
     if let Some(ref id) = req.appliance {
         let key = id.trim().to_ascii_lowercase();
         if let Some(found) = APPLIANCES.iter().find(|a| a.id == key) {
             return found;
         }
     }
-    if lower.contains("orbit") || lower.contains("hex") || lower.contains("space") || lower.contains("leo") || lower.contains("satellite") {
-        &APPLIANCES[6]
+    if lower.contains("hearth") || lower.contains("whole-home battery") || lower.contains("ess") {
+        by_id("hearth_ess")
+    } else if lower.contains("solar_canopy") || lower.contains("solar canopy") || lower.contains("balcony solar") || lower.contains("bifacial") {
+        by_id("solar_canopy")
+    } else if lower.contains("tri_gen") || lower.contains("trigen") || lower.contains("tri-fuel") || lower.contains("generator") {
+        by_id("tri_gen")
+    } else if lower.contains("power_strip") || lower.contains("power strip") || lower.contains("power bank") || lower.contains("thermostrip") {
+        by_id("power_strip")
+    } else if lower.contains("home_bulb") || lower.contains("e26") || lower.contains("li-fi") || lower.contains("802.11bb") || lower.contains("thermobulb") {
+        by_id("home_bulb")
+    } else if lower.contains("zero_switch") || lower.contains("kinetic") || lower.contains("14543") || lower.contains("thermoswitch") || lower.contains("light switch") {
+        by_id("zero_switch")
+    } else if lower.contains("thermo_stat") || lower.contains("thermostat") || lower.contains("hvac") {
+        by_id("thermo_stat")
+    } else if lower.contains("entry_bell") || lower.contains("thermobell") || lower.contains("doorbell") {
+        by_id("entry_bell")
+    } else if lower.contains("fire_sentinel") || lower.contains("thermosafe") || lower.contains("smoke") || lower.contains("fire alarm") {
+        by_id("fire_sentinel")
+    } else if lower.contains("load_socket") || lower.contains("thermosocket") || lower.contains("arc-fault") || lower.contains("socket relay") {
+        by_id("load_socket")
+    } else if lower.contains("orbit") || lower.contains("hex") || lower.contains("space") || lower.contains("leo") || lower.contains("satellite") {
+        by_id("orbit_hex_tile")
     } else if lower.contains("buoy") || lower.contains("subsea") || lower.contains("ocean") || lower.contains("maritime") || lower.contains("hydrostatic") {
-        &APPLIANCES[4]
+        by_id("buoy")
     } else if lower.contains("beacon") || lower.contains("stud") || lower.contains("snowplow") || lower.contains("runway") {
-        &APPLIANCES[2]
+        by_id("beacon")
     } else if lower.contains("bulb") || lower.contains("nema") || lower.contains("luminaire") || lower.contains("streetlight") {
-        &APPLIANCES[1]
+        by_id("bulb")
     } else if lower.contains("span") || lower.contains("ridge") || lower.contains("dish") || lower.contains("backhaul") {
-        &APPLIANCES[3]
-    } else if lower.contains("go-box") || lower.contains("gobox") || lower.contains("case") || lower.contains("expeditionary") {
-        &APPLIANCES[5]
+        by_id("span")
+    } else if lower.contains("go-box") || lower.contains("gobox") || lower.contains("vault") || lower.contains("case") || lower.contains("expeditionary") {
+        by_id("gobox")
     } else if lower.contains("tag") || lower.contains("backscatter") || lower.contains("laminate") || lower.contains("sign") {
-        &APPLIANCES[7]
+        by_id("tag")
     } else if lower.contains("devkit") || lower.contains("bench") || lower.contains("sled") {
-        &APPLIANCES[8]
+        by_id("devkit")
     } else {
         &APPLIANCES[0]
     }
@@ -507,6 +738,15 @@ fn resolve_pods(req: &CadSynthesizeRequest, app: &ApplianceTemplate, lower: &str
         ("acoustic", "pod_subsea"),
         ("illuminator", "pod_illuminator"),
         ("bistatic", "pod_illuminator"),
+        ("home_bus", "pod_home_bus"),
+        ("sunspec", "pod_home_bus"),
+        ("14543", "pod_home_bus"),
+        ("kinetic", "pod_home_bus"),
+        ("matter", "pod_home_bus"),
+        ("thread", "pod_home_bus"),
+        ("nilm", "pod_home_bus"),
+        ("microgrid", "pod_home_bus"),
+        ("hearth", "pod_home_bus"),
     ] {
         if lower.contains(kw) && !pods.iter().any(|p| p == id) {
             pods.push(id.to_string());
@@ -527,6 +767,7 @@ fn pod_power_mw(id: &str) -> f64 {
         "pod_sdr" => 1850.0,
         "pod_subsea" => 920.0,
         "pod_illuminator" => 95.0,
+        "pod_home_bus" => 45.0,
         _ => 100.0,
     }
 }

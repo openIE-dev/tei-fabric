@@ -832,6 +832,12 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                     "sovereign-comms-enclave.kdl",
                     "corridor \"sovereign-comms-enclave\" {\n  region \"us-enclave-edge\"\n  dark-store-days 7\n  trust-domain \"comms.enclave.thermoedge.arpa\"\n  node \"comms-vault-01\" appliance=\"vault\" core=\"te_core_c3_pro\" {\n    pods \"pod_sdr\" \"pod_radar\"\n    location lat=34.4125 lon=-119.6900 alt-m=24.0\n  }\n  node \"comms-span-02\" appliance=\"span\" core=\"te_core_c4_max\" {\n    pods \"pod_sdr\" \"pod_sight\"\n    location lat=34.4162 lon=-119.6835 alt-m=38.0\n  }\n  link \"vault-to-span\" endpoints=\"comms-vault-01,comms-span-02\" { policy \"urgent_latency\" sla-max-s 0.4 }\n  workload \"sovereign-comms-sfu\" targets=\"comms-vault-01,comms-span-02\" { brick \"civic_zero_pii_perimeter\" below-soc-pct 20 }\n}\n",
                 )
+            } else if lower.contains("home") || lower.contains("hearth") || lower.contains("switch") || lower.contains("thermostat") || lower.contains("doorbell") || lower.contains("smoke") || lower.contains("generator") || lower.contains("power strip") || lower.contains("trigen") {
+                (
+                    "zero_wire_home",
+                    "thermo-zero-wire-home.kdl",
+                    "corridor \"thermo-zero-wire-home\" {\n  region \"residential-microgrid\"\n  dark-store-days 7\n  trust-domain \"home.enclave.thermoedge.arpa\"\n  node \"hearth-ess-01\" appliance=\"hearth_ess\" core=\"te_core_c4_max\" {\n    pods \"pod_grid\" \"pod_home_bus\"\n    location lat=34.4262 lon=-119.7021 alt-m=42.0\n  }\n  node \"hall-switch-01\" appliance=\"zero_switch\" core=\"te_core_c0_nano\" {\n    pods \"pod_home_bus\"\n    location lat=34.42622 lon=-119.70202 alt-m=43.2\n  }\n  link \"switch-to-hearth\" endpoints=\"hall-switch-01,hearth-ess-01\" { policy \"urgent_latency\" sla-max-s 0.2 }\n  workload \"home-microgrid\" targets=\"hearth-ess-01\" { brick \"home_microgrid_ems\" below-soc-pct 18 }\n}\n",
+                )
             } else {
                 (
                     "highway",
