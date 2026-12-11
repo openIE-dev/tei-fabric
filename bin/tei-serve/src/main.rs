@@ -1730,6 +1730,10 @@ pub(crate) fn build_router(state: AppState) -> Router {
             "/api/fleet/pai-science",
             get(ecosystem_parity::get_pai_science).post(ecosystem_parity::post_pai_science),
         )
+        .route(
+            "/api/fleet/pai-science/citations",
+            get(ecosystem_parity::get_pai_science_citations),
+        )
         .route("/api/orders/catalog", get(orders::get_orders_catalog))
         .route("/mcp", get(mcp_http::get_mcp_info).post(mcp_http::post_mcp))
         .route("/.well-known/mcp.json", get(mcp_http::get_well_known_mcp))

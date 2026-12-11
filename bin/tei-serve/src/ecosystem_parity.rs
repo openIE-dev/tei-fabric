@@ -421,7 +421,7 @@ pub fn compute_pai_science(req: &Value) -> Value {
             "bearing_wear_pct": wear,
             "warning_lead_hours": lead_h,
             "replay_spoof_rejected": true,
-            "repair_avoided_usd": 3400,
+            "repair_avoided_usd": 3250,
         },
         "greenway": {
             "corridor_km": corridor_km,
@@ -445,6 +445,85 @@ pub async fn get_pai_science() -> impl IntoResponse {
 pub async fn post_pai_science(body: Option<Json<Value>>) -> impl IntoResponse {
     let val = body.map(|j| j.0).unwrap_or_else(|| json!({}));
     Json(compute_pai_science(&val))
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct CitationsQuery {
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub style: String,
+}
+
+pub fn compute_pai_citation(code_in: &str, style_in: &str) -> Value {
+    let code = if code_in.trim().is_empty() { "EFA-RFC-001" } else { code_in.trim() };
+    let style = match style_in.trim().to_ascii_lowercase().as_str() {
+        "ris" => "ris",
+        "apa" => "apa",
+        "csl" | "csl_json" | "csl-json" => "csl_json",
+        _ => "bibtex",
+    };
+    let catalog: &[(&str, &str, &str, &str, &str)] = &[
+        ("EFA-RFC-001", "Open Energy Receipt / 1 (OER/1 and DRIFT/1)", "2026-08-02", "https://physicalai-bmi.org/assets/papers/oer-1-energy-receipts", "Open Spec · CC0"),
+        ("EFA-RFC-002", "Cross-Paradigm Relaxation Dialect (RELAX/1)", "2026-08-02", "https://physicalai-bmi.org/assets/papers/relax-1-dialect", "Open Spec · CC0"),
+        ("TR-2026-48", "What a Decision Costs: Routing, OER/1 Certificates, and Energy Budgets", "2026-08-18", "https://physicalai-bmi.org/library", "Flagship Synthesis"),
+        ("TR-2026-44", "The Unknown Fraction: Volumetric Certainty and Ignorance Bounds", "2026-08-16", "https://physicalai-bmi.org/library", "Flagship Paper"),
+        ("TR-2026-47", "Minimal Safety Certificates for Physical AI Actuation", "2026-08-17", "https://physicalai-bmi.org/library", "Flagship Paper"),
+        ("TR-2026-13", "Spatial RF Sentinel: Cross-Spectrum Forgeability Veto", "2026-07-24", "https://physicalai-bmi.org/assets/papers/spatial-rf-sentinel", "Technical Report"),
+        ("TR-2026-17", "GPS-Free Autonomous Corridors via Phase-Locked Solar Beacons", "2026-07-27", "https://physicalai-bmi.org/library", "Technical Report"),
+        ("TR-2026-22", "Contact-Acoustic Foresight for Rotary Field Assets", "2026-07-30", "https://physicalai-bmi.org/library", "Technical Report"),
+        ("TR-2026-35", "Online Distribution Shift Recovery Under DRIFT/1", "2026-08-11", "https://physicalai-bmi.org/assets/papers/oer-1-energy-receipts", "Technical Report"),
+        ("TR-2026-41", "Mechanical Work Per Joule in Embodied Corridors", "2026-08-14", "https://physicalai-bmi.org/library", "Technical Report"),
+    ];
+    let (c, title, date, url, kind) = catalog
+        .iter()
+        .find(|row| row.0.eq_ignore_ascii_case(code))
+        .copied()
+        .unwrap_or(("EFA-RFC-001", "Open Energy Receipt / 1 (OER/1 and DRIFT/1)", "2026-08-02", "https://physicalai-bmi.org/assets/papers/oer-1-energy-receipts", "Open Spec · CC0"));
+    let year = &date[..4];
+    let bib_key = c.to_ascii_lowercase().replace('-', "_");
+    let author_full = "David Jean Charlot";
+    let affiliation = "Dean of Physical AI, The Charlot Lab, Institute for Physical AI at the John Bailey Institute";
+
+    let formatted = match style {
+        "apa" => format!(
+            "Charlot, D. J. ({year}). {title} ({c}, {kind}). Institute for Physical AI at the John Bailey Institute. {url}"
+        ),
+        "ris" => format!(
+            "TY  - RPRT\nTI  - {title}\nAU  - Charlot, David Jean\nPY  - {year}\nPB  - Institute for Physical AI at the John Bailey Institute\nM1  - {c}\nUR  - {url}\nER  -"
+        ),
+        "csl_json" => serde_json::to_string_pretty(&json!({
+            "id": bib_key,
+            "type": "report",
+            "number": c,
+            "title": title,
+            "author": [{ "family": "Charlot", "given": "David Jean" }],
+            "publisher": "Institute for Physical AI at the John Bailey Institute",
+            "issued": { "date-parts": [[year.parse::<u32>().unwrap_or(2026)]] },
+            "URL": url,
+            "note": affiliation
+        })).unwrap_or_default(),
+        _ => format!(
+            "@techreport{{{bib_key},\n  title       = {{{title}}},\n  author      = {{{author_full}}},\n  institution = {{{affiliation}}},\n  number      = {{{c}}},\n  year        = {{{year}}},\n  url         = {{{url}}},\n  note        = {{{kind}}}\n}}"
+        ),
+    };
+
+    json!({
+        "ok": true,
+        "code": c,
+        "style": style,
+        "title": title,
+        "author": author_full,
+        "affiliation": affiliation,
+        "citation": formatted,
+        "url": url,
+    })
+}
+
+pub async fn get_pai_science_citations(
+    axum::extract::Query(q): axum::extract::Query<CitationsQuery>,
+) -> impl IntoResponse {
+    Json(compute_pai_citation(&q.code, &q.style))
 }
 
 #[cfg(test)]

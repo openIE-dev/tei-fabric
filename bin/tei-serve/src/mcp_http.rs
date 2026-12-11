@@ -22,6 +22,7 @@ const MCP_TOOLS_CATALOG: &[(&str, &str)] = &[
     ("thermo_comms_plan", "Size private property BYOC SIP switchboard, voice cache cascade, and WAN bandwidth savings."),
     ("thermo_handset_plan", "Plan open-OS cellphones, Snap-On RF Sleeves, and open-ear Auracast headsets without carrier lock-in."),
     ("thermo_reserve_pilot", "Create a 48-hour non-invasive site trial or starter-kit reservation quote with signed receipt."),
+    ("thermo_cite_institute", "Return BibTeX, APA, RIS, or CSL-JSON citation for an Institute for Physical AI report or CC0 RFC."),
 ];
 
 pub fn mcp_discovery_doc() -> Value {
@@ -184,6 +185,17 @@ fn tool_definitions_json() -> Vec<Value> {
                 "required": ["contact_email"]
             }
         }),
+        json!({
+            "name": "thermo_cite_institute",
+            "description": "Return a formatted citation (BibTeX, APA, RIS, or CSL-JSON) for a Physical AI Institute report or CC0 RFC.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "code": { "type": "string" },
+                    "style": { "type": "string", "description": "bibtex | apa | ris | csl_json" }
+                }
+            }
+        }),
     ]
 }
 
@@ -259,6 +271,11 @@ pub async fn handle_mcp_rpc(state: &AppState, req: Value) -> Value {
                 "thermo_reserve_pilot" => serde_json::from_value::<orders::OrderReserveReq>(args)
                     .map_err(|e| e.to_string())
                     .and_then(|parsed| orders::create_reservation(&state.orders, parsed)),
+                "thermo_cite_institute" => {
+                    let code = args.get("code").and_then(Value::as_str).unwrap_or("EFA-RFC-001");
+                    let style = args.get("style").and_then(Value::as_str).unwrap_or("bibtex");
+                    Ok(ecosystem_parity::compute_pai_citation(code, style))
+                }
                 other => Err(format!("unknown MCP tool `{other}`")),
             };
 

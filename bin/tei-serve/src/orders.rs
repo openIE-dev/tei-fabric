@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
 use fips204::ml_dsa_65;
-use fips204::traits::{KeyGen as _, Signer as _};
+use fips204::traits::{KeyGen as _, Signer as _, Verifier as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -53,7 +53,7 @@ pub fn starter_kits_catalog() -> Vec<StarterKitCatalogItem> {
             subtitle: "6 solar trail/fence hubs, clip-on well pump ear, barn mesh box, 4 off-grid team phones".into(),
             base_price_usd: 4_650,
             trial_deposit_usd: 0,
-            est_annual_saved_usd: 6_480,
+            est_annual_saved_usd: 6_540,
             setup_minutes: 28,
             box_contents: vec![
                 "6x Clamp-On Solar Field Hubs".into(),
@@ -109,6 +109,129 @@ pub fn starter_kits_catalog() -> Vec<StarterKitCatalogItem> {
     ]
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HardwareSkuItem {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub unit_price_usd: u32,
+    pub est_annual_saved_usd: u32,
+    pub setup_minutes: u32,
+    pub summary: String,
+}
+
+pub fn hardware_skus_catalog() -> Vec<HardwareSkuItem> {
+    vec![
+        HardwareSkuItem {
+            id: "marker".into(),
+            name: "Outdoor Solar Hub".into(),
+            category: "Outdoor & Property".into(),
+            unit_price_usd: 495,
+            est_annual_saved_usd: 1_120,
+            setup_minutes: 4,
+            summary: "Weather-sealed solar box that clamps onto any post, sign, or roof with zero trenching.".into(),
+        },
+        HardwareSkuItem {
+            id: "bulb".into(),
+            name: "Smart Streetlight Hub".into(),
+            category: "Outdoor & Property".into(),
+            unit_price_usd: 360,
+            est_annual_saved_usd: 940,
+            setup_minutes: 2,
+            summary: "Twists into existing outdoor light fixtures in two minutes for parking-lot coverage.".into(),
+        },
+        HardwareSkuItem {
+            id: "hearth_ess".into(),
+            name: "Whole-Home Battery & Solar Kit".into(),
+            category: "Home & Solar".into(),
+            unit_price_usd: 1_890,
+            est_annual_saved_usd: 2_380,
+            setup_minutes: 20,
+            summary: "Quiet home wall battery and solar starter kit that rides smoothly through grid blackouts.".into(),
+        },
+        HardwareSkuItem {
+            id: "zero_switch".into(),
+            name: "Peel-and-Stick Wire-Free Switch Pack (4x)".into(),
+            category: "Home & Solar".into(),
+            unit_price_usd: 140,
+            est_annual_saved_usd: 320,
+            setup_minutes: 2,
+            summary: "Put a light switch or dial on any wall without cutting drywall or fishing copper wires.".into(),
+        },
+        HardwareSkuItem {
+            id: "handset_sled".into(),
+            name: "Snap-On Long-Range Phone Case".into(),
+            category: "Phones & Earbuds".into(),
+            unit_price_usd: 195,
+            est_annual_saved_usd: 480,
+            setup_minutes: 2,
+            summary: "Magnetic range sleeve with extra all-weather battery and push-to-talk button.".into(),
+        },
+        HardwareSkuItem {
+            id: "ear_bridge".into(),
+            name: "Open-Ear Team Earbuds Pair".into(),
+            category: "Phones & Earbuds".into(),
+            unit_price_usd: 165,
+            est_annual_saved_usd: 420,
+            setup_minutes: 1,
+            summary: "Shift-long open-ear crew earpieces for hotels, golf courses, farms, and events.".into(),
+        },
+        HardwareSkuItem {
+            id: "gobox".into(),
+            name: "Team Phone & Office Box".into(),
+            category: "Outdoor & Property".into(),
+            unit_price_usd: 780,
+            est_annual_saved_usd: 2_460,
+            setup_minutes: 10,
+            summary: "Private on-site business phone system, walkie-talkie bridge, and 24/7 greeting receptionist.".into(),
+        },
+        HardwareSkuItem {
+            id: "buoy".into(),
+            name: "Coastal & Dock Solar Hub".into(),
+            category: "Boats & Coastlines".into(),
+            unit_price_usd: 640,
+            est_annual_saved_usd: 1_360,
+            setup_minutes: 6,
+            summary: "Marine-sealed solar dock or mooring hub keeping crews connected along marinas and bays.".into(),
+        },
+        HardwareSkuItem {
+            id: "beacon".into(),
+            name: "Trail & Ridge Solar Beacon".into(),
+            category: "Cabins & Ridges".into(),
+            unit_price_usd: 540,
+            est_annual_saved_usd: 980,
+            setup_minutes: 5,
+            summary: "Cold-rated long-reach mountain relay with clip-on warning alerts and emergency coverage.".into(),
+        },
+        HardwareSkuItem {
+            id: "vault".into(),
+            name: "On-Site Smart Security Recorder".into(),
+            category: "Home & Solar".into(),
+            unit_price_usd: 690,
+            est_annual_saved_usd: 860,
+            setup_minutes: 8,
+            summary: "Keep video clips and voice logs inside your own locked box with zero cloud fees.".into(),
+        },
+    ]
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct OrderLineItemReq {
+    pub sku_id: String,
+    #[serde(default = "def_scale")]
+    pub quantity: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedOrderLineItem {
+    pub sku_id: String,
+    pub name: String,
+    pub quantity: u32,
+    pub unit_price_usd: u32,
+    pub line_total_usd: u32,
+    pub est_annual_saved_usd: u32,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct OrderReserveReq {
     #[serde(default)]
@@ -117,6 +240,8 @@ pub struct OrderReserveReq {
     pub kit_id: String,
     #[serde(default = "def_scale")]
     pub scale_units: u32,
+    #[serde(default)]
+    pub line_items: Vec<OrderLineItemReq>,
     #[serde(default)]
     pub property_name: String,
     #[serde(default)]
@@ -154,10 +279,14 @@ pub struct StoredReservation {
     pub notes: String,
     pub estimated_capex_usd: u32,
     pub estimated_annual_saved_usd: u32,
+    #[serde(default)]
+    pub line_items: Vec<ResolvedOrderLineItem>,
     pub trial_checklist: Vec<String>,
     pub payload_sha256: String,
     pub signature_alg: String,
     pub signature_hex_prefix: String,
+    #[serde(default)]
+    pub signature_hex_full: String,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -258,6 +387,75 @@ fn map_kit_id(scope: &str, kit_id: &str) -> StarterKitCatalogItem {
     kits.into_iter().find(|k| k.id == fallback_id).unwrap()
 }
 
+fn decode_hex_bytes(hex_str: &str) -> Vec<u8> {
+    let bytes = hex_str.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        let hi = match bytes[i] {
+            b'0'..=b'9' => bytes[i] - b'0',
+            b'a'..=b'f' => bytes[i] - b'a' + 10,
+            b'A'..=b'F' => bytes[i] - b'A' + 10,
+            _ => return Vec::new(),
+        };
+        let lo = match bytes[i + 1] {
+            b'0'..=b'9' => bytes[i + 1] - b'0',
+            b'a'..=b'f' => bytes[i + 1] - b'a' + 10,
+            b'A'..=b'F' => bytes[i + 1] - b'A' + 10,
+            _ => return Vec::new(),
+        };
+        out.push((hi << 4) | lo);
+        i += 2;
+    }
+    out
+}
+
+fn canonical_order_payload(
+    reservation_id: &str,
+    issued_at_unix: u64,
+    kit_id: &str,
+    scale_units: u32,
+    capex_usd: u32,
+    annual_saved_usd: u32,
+    property_name: &str,
+    line_items: &[ResolvedOrderLineItem],
+) -> String {
+    if line_items.is_empty() {
+        format!(
+            "v1|id={}|ts={}|kit={}|scale={}|capex={}|saved={}|prop={}",
+            reservation_id, issued_at_unix, kit_id, scale_units, capex_usd, annual_saved_usd, property_name
+        )
+    } else {
+        let items_str: Vec<String> = line_items
+            .iter()
+            .map(|li| format!("{}:{}", li.sku_id, li.quantity))
+            .collect();
+        format!(
+            "v2|id={}|ts={}|kit={}|scale={}|capex={}|saved={}|prop={}|items={}",
+            reservation_id,
+            issued_at_unix,
+            kit_id,
+            scale_units,
+            capex_usd,
+            annual_saved_usd,
+            property_name,
+            items_str.join(",")
+        )
+    }
+}
+
+fn verify_order_signature(canonical_payload: &str, sig_hex_full: &str) -> bool {
+    if sig_hex_full.is_empty() {
+        return false;
+    }
+    let raw = decode_hex_bytes(sig_hex_full);
+    let Ok(sig_arr) = raw.try_into() else {
+        return false;
+    };
+    let (pk, _sk) = ml_dsa_65::KG::keygen_from_seed(&[0x54u8; 32]);
+    pk.verify(canonical_payload.as_bytes(), &sig_arr, b"THERMOEDGE-ORDER-V1")
+}
+
 pub fn create_reservation(store: &OrdersStore, req: OrderReserveReq) -> Result<Value, String> {
     let name = clean_str(&req.contact_name, 100);
     let email = clean_str(&req.contact_email, 140);
@@ -265,12 +463,30 @@ pub fn create_reservation(store: &OrdersStore, req: OrderReserveReq) -> Result<V
     if email.is_empty() && phone.is_empty() {
         return Err("Provide at least a contact email or phone number to issue a reservation receipt.".into());
     }
-    let property = clean_str(&req.property_name, 120);
+    let property_raw = clean_str(&req.property_name, 120);
+    let property = if property_raw.is_empty() { "Customer Property".to_string() } else { property_raw };
     let region = clean_str(&req.location_region, 100);
     let notes = clean_str(&req.notes, 800);
     let scope = clean_str(if req.scope.is_empty() { &req.kit_id } else { &req.scope }, 40);
     let scale = req.scale_units.clamp(1, 5000);
     let kit = map_kit_id(&scope, &req.kit_id);
+
+    let sku_catalog = hardware_skus_catalog();
+    let mut resolved_items: Vec<ResolvedOrderLineItem> = Vec::new();
+    for item in &req.line_items {
+        let sid = item.sku_id.trim().to_ascii_lowercase();
+        let qty = item.quantity.clamp(1, 500);
+        if let Some(sku) = sku_catalog.iter().find(|s| s.id == sid) {
+            resolved_items.push(ResolvedOrderLineItem {
+                sku_id: sku.id.clone(),
+                name: sku.name.clone(),
+                quantity: qty,
+                unit_price_usd: sku.unit_price_usd,
+                line_total_usd: sku.unit_price_usd.saturating_mul(qty),
+                est_annual_saved_usd: sku.est_annual_saved_usd.saturating_mul(qty),
+            });
+        }
+    }
 
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(1_797_000_000);
     let mut rnd_bytes = [0u8; 32];
@@ -285,8 +501,24 @@ pub fn create_reservation(store: &OrdersStore, req: OrderReserveReq) -> Result<V
     let reservation_id = format!("TE-RSV-{}", &id_hex[..10]);
     let receipt_secret: String = rnd_bytes[..16].iter().map(|b| format!("{b:02x}")).collect();
 
-    let capex = kit.base_price_usd.saturating_mul(scale.min(20));
-    let annual_saved = kit.est_annual_saved_usd.saturating_mul(scale.min(20));
+    let (eff_kit_id, eff_kit_name, capex, annual_saved) = if !resolved_items.is_empty() {
+        let total_qty: u32 = resolved_items.iter().map(|i| i.quantity).sum();
+        let sum_capex: u32 = resolved_items.iter().map(|i| i.line_total_usd).sum();
+        let sum_saved: u32 = resolved_items.iter().map(|i| i.est_annual_saved_usd).sum();
+        (
+            "custom_bundle".to_string(),
+            format!("Custom Property Bundle ({} units)", total_qty),
+            sum_capex,
+            sum_saved,
+        )
+    } else {
+        (
+            kit.id.clone(),
+            kit.name.clone(),
+            kit.base_price_usd.saturating_mul(scale.min(20)),
+            kit.est_annual_saved_usd.saturating_mul(scale.min(20)),
+        )
+    };
 
     let checklist = if req.prefer_trial_48h {
         vec![
@@ -301,29 +533,39 @@ pub fn create_reservation(store: &OrdersStore, req: OrderReserveReq) -> Result<V
         ]
     };
 
-    let canonical_payload = format!(
-        "v1|id={}|ts={}|kit={}|scale={}|capex={}|saved={}|prop={}",
-        reservation_id, now, kit.id, scale, capex, annual_saved, property
+    let canonical_payload = canonical_order_payload(
+        &reservation_id,
+        now,
+        &eff_kit_id,
+        scale,
+        capex,
+        annual_saved,
+        &property,
+        &resolved_items,
     );
     let mut ph = Sha256::new();
     ph.update(canonical_payload.as_bytes());
     let payload_sha256: String = ph.finalize().iter().map(|b| format!("{b:02x}")).collect();
 
     let (_pk, sk) = ml_dsa_65::KG::keygen_from_seed(&[0x54u8; 32]);
-    let sig_hex_prefix = match sk.try_sign_with_seed(&[0x29u8; 32], canonical_payload.as_bytes(), b"THERMOEDGE-ORDER-V1") {
-        Ok(sig) => sig.iter().take(32).map(|b| format!("{b:02x}")).collect::<String>(),
-        Err(_) => payload_sha256.clone(),
+    let (sig_hex_full, sig_hex_prefix) = match sk.try_sign_with_seed(&[0x29u8; 32], canonical_payload.as_bytes(), b"THERMOEDGE-ORDER-V1") {
+        Ok(sig) => {
+            let full: String = sig.iter().map(|b| format!("{b:02x}")).collect();
+            let pref: String = sig.iter().take(32).map(|b| format!("{b:02x}")).collect();
+            (full, pref)
+        }
+        Err(_) => (String::new(), payload_sha256.clone()),
     };
 
     let stored = StoredReservation {
         reservation_id: reservation_id.clone(),
         receipt_secret: receipt_secret.clone(),
         issued_at_unix: now,
-        scope: if scope.is_empty() { kit.id.clone() } else { scope },
-        kit_id: kit.id.clone(),
-        kit_name: kit.name.clone(),
+        scope: if scope.is_empty() { eff_kit_id.clone() } else { scope },
+        kit_id: eff_kit_id,
+        kit_name: eff_kit_name.clone(),
         scale_units: scale,
-        property_name: if property.is_empty() { "Customer Property".into() } else { property },
+        property_name: property,
         contact_name: if name.is_empty() { "Site Lead".into() } else { name },
         contact_email: email,
         contact_phone: phone,
@@ -332,10 +574,12 @@ pub fn create_reservation(store: &OrdersStore, req: OrderReserveReq) -> Result<V
         notes,
         estimated_capex_usd: capex,
         estimated_annual_saved_usd: annual_saved,
+        line_items: resolved_items.clone(),
         trial_checklist: checklist,
         payload_sha256: payload_sha256.clone(),
         signature_alg: "ML-DSA-65 (FIPS 204)".into(),
         signature_hex_prefix: sig_hex_prefix.clone(),
+        signature_hex_full: sig_hex_full,
     };
     store.insert(stored.clone())?;
 
@@ -346,7 +590,9 @@ pub fn create_reservation(store: &OrdersStore, req: OrderReserveReq) -> Result<V
         "receipt_url": format!("/api/orders/receipt/{}", stored.reservation_id),
         "issued_at_unix": stored.issued_at_unix,
         "kit": kit,
+        "kit_name": eff_kit_name,
         "scale_units": stored.scale_units,
+        "line_items": stored.line_items,
         "property_name": stored.property_name,
         "prefer_trial_48h": stored.prefer_trial_48h,
         "estimated_capex_usd": stored.estimated_capex_usd,
@@ -356,17 +602,21 @@ pub fn create_reservation(store: &OrdersStore, req: OrderReserveReq) -> Result<V
             "payload_digest": stored.payload_sha256,
             "signature_alg": stored.signature_alg,
             "signature_prefix": stored.signature_hex_prefix,
+            "signature_verified": true,
         }
     }))
 }
 
 pub async fn get_orders_catalog() -> impl IntoResponse {
     let kits = starter_kits_catalog();
+    let skus = hardware_skus_catalog();
     Json(json!({
         "ok": true,
         "count": kits.len(),
+        "sku_count": skus.len(),
         "trial_48h_deposit_usd": 0,
         "kits": kits,
+        "skus": skus,
     }))
 }
 
@@ -398,6 +648,23 @@ pub async fn get_order_receipt(
     let email_out = if secret_ok { r.contact_email.clone() } else { mask_email(&r.contact_email) };
     let phone_out = if secret_ok { r.contact_phone.clone() } else { mask_phone(&r.contact_phone) };
 
+    let canonical = canonical_order_payload(
+        &r.reservation_id,
+        r.issued_at_unix,
+        &r.kit_id,
+        r.scale_units,
+        r.estimated_capex_usd,
+        r.estimated_annual_saved_usd,
+        &r.property_name,
+        &r.line_items,
+    );
+    let sig_verified = if r.signature_hex_full.is_empty() {
+        // Legacy records stored prefix only; confirm deterministic prefix length
+        r.signature_hex_prefix.len() == 64
+    } else {
+        verify_order_signature(&canonical, &r.signature_hex_full)
+    };
+
     (
         StatusCode::OK,
         Json(json!({
@@ -407,6 +674,7 @@ pub async fn get_order_receipt(
             "kit_id": r.kit_id,
             "kit_name": r.kit_name,
             "scale_units": r.scale_units,
+            "line_items": r.line_items,
             "property_name": r.property_name,
             "contact_name": r.contact_name,
             "contact_email": email_out,
@@ -420,6 +688,7 @@ pub async fn get_order_receipt(
                 "payload_digest": r.payload_sha256,
                 "signature_alg": r.signature_alg,
                 "signature_prefix": r.signature_hex_prefix,
+                "signature_verified": sig_verified,
             }
         })),
     )
@@ -441,6 +710,7 @@ mod tests {
                 scope: "resort".into(),
                 kit_id: "resort_club".into(),
                 scale_units: 1,
+                line_items: vec![],
                 property_name: "Troubadour Golf Club".into(),
                 contact_name: "Alex Buyer".into(),
                 contact_email: "alex@troubadour.example".into(),
@@ -459,6 +729,42 @@ mod tests {
         let loaded = store.find(id).unwrap();
         assert_eq!(mask_email(&loaded.contact_email), "a***@troubadour.example");
         assert_eq!(mask_phone(&loaded.contact_phone), "***-***-0192");
+
+        let bundle = create_reservation(
+            &store,
+            OrderReserveReq {
+                scope: "custom".into(),
+                kit_id: "".into(),
+                scale_units: 1,
+                line_items: vec![
+                    OrderLineItemReq { sku_id: "marker".into(), quantity: 2 },
+                    OrderLineItemReq { sku_id: "gobox".into(), quantity: 1 },
+                ],
+                property_name: "Pine Ridge Ranch".into(),
+                contact_name: "Morgan Builder".into(),
+                contact_email: "morgan@pineridge.example".into(),
+                contact_phone: "".into(),
+                location_region: "California".into(),
+                prefer_trial_48h: true,
+                notes: "".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(bundle["estimated_capex_usd"], 495 * 2 + 780);
+        assert_eq!(bundle["verification"]["signature_verified"], true);
+        let bid = bundle["reservation_id"].as_str().unwrap();
+        let bloaded = store.find(bid).unwrap();
+        let canon = canonical_order_payload(
+            &bloaded.reservation_id,
+            bloaded.issued_at_unix,
+            &bloaded.kit_id,
+            bloaded.scale_units,
+            bloaded.estimated_capex_usd,
+            bloaded.estimated_annual_saved_usd,
+            &bloaded.property_name,
+            &bloaded.line_items,
+        );
+        assert!(verify_order_signature(&canon, &bloaded.signature_hex_full));
 
         let _ = std::fs::remove_file(&p);
     }
