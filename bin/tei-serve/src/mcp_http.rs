@@ -23,6 +23,7 @@ const MCP_TOOLS_CATALOG: &[(&str, &str)] = &[
     ("thermo_handset_plan", "Plan open-OS cellphones, Snap-On RF Sleeves, and open-ear Auracast headsets without carrier lock-in."),
     ("thermo_reserve_pilot", "Create a 48-hour non-invasive site trial or starter-kit reservation quote with signed receipt."),
     ("thermo_cite_institute", "Return BibTeX, APA, RIS, or CSL-JSON citation for an Institute for Physical AI report or CC0 RFC."),
+    ("thermo_site_survey", "Size solar hubs, batteries, phones, and estimated savings from property acres, buildings, and tree canopy."),
 ];
 
 pub fn mcp_discovery_doc() -> Value {
@@ -196,6 +197,19 @@ fn tool_definitions_json() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "name": "thermo_site_survey",
+            "description": "Compute solar hub count, autonomy hours, hardware BOM, and cart string for a home, ranch, or resort parcel.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "acres": { "type": "integer" },
+                    "buildings": { "type": "integer" },
+                    "crew_phones": { "type": "integer" },
+                    "canopy_pct": { "type": "integer" }
+                }
+            }
+        }),
     ]
 }
 
@@ -275,6 +289,10 @@ pub async fn handle_mcp_rpc(state: &AppState, req: Value) -> Value {
                     let code = args.get("code").and_then(Value::as_str).unwrap_or("EFA-RFC-001");
                     let style = args.get("style").and_then(Value::as_str).unwrap_or("bibtex");
                     Ok(ecosystem_parity::compute_pai_citation(code, style))
+                }
+                "thermo_site_survey" => {
+                    let parsed: ecosystem_parity::CloudSiteSurveyReq = serde_json::from_value(args).unwrap_or_default();
+                    Ok(ecosystem_parity::compute_site_survey(&parsed))
                 }
                 other => Err(format!("unknown MCP tool `{other}`")),
             };

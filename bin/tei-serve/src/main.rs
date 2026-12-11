@@ -1719,6 +1719,10 @@ pub(crate) fn build_router(state: AppState) -> Router {
             get(ecosystem_parity::get_showcase_life_kit).post(ecosystem_parity::post_showcase_life_kit),
         )
         .route(
+            "/api/showcase/site-survey",
+            get(ecosystem_parity::get_site_survey).post(ecosystem_parity::post_site_survey),
+        )
+        .route(
             "/api/fleet/surface-posture",
             get(ecosystem_parity::get_surface_posture).post(ecosystem_parity::post_surface_posture),
         )

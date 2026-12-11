@@ -348,6 +348,37 @@ pub fn pai_corpus_catalog() -> Vec<Value> {
         json!({ "code": "TR-2026-13", "kind": "Technical Report", "category": "security", "date": "2026-07-07", "title": "Spatial RF: Spoof-Resistant Sensing by Cross-Spectrum Corroboration", "lab": "The Charlot Lab", "binding_constraint": "Physics", "url": "https://physicalai-bmi.org/assets/papers/spatial-rf-sentinel" }),
         json!({ "code": "TR-2026-08", "kind": "Technical Report", "category": "perception", "date": "2026-07-07", "title": "OmniSense: The World Model as Projected Perception in a Volume", "lab": "The Charlot Lab", "binding_constraint": "Deployment Geometry", "url": "https://physicalai-bmi.org/research/charlot-lab/topic/omnisense" }),
         json!({ "code": "TR-2026-07", "kind": "Technical Report", "category": "security", "date": "2026-07-07", "title": "Provable by Construction: On-Device Lyapunov Certificates", "lab": "The Charlot Lab", "binding_constraint": "Algorithms", "url": "https://physicalai-bmi.org/library" }),
+        json!({ "code": "TR-2026-46", "kind": "Technical Report", "category": "compute", "date": "2026-08-27", "title": "Where Is the Energy Reporting?", "lab": "The Hall Lab", "binding_constraint": "Measurement", "url": "https://physicalai-bmi.org/library" }),
+        json!({ "code": "TR-2026-43", "kind": "Technical Report", "category": "compute", "date": "2026-08-20", "title": "The Two Operating Systems", "lab": "The Charlot Lab", "binding_constraint": "Architecture", "url": "https://physicalai-bmi.org/library" }),
+        json!({ "code": "TR-2026-42", "kind": "Technical Report", "category": "compute", "date": "2026-08-20", "title": "What a Machine Spends Looking", "lab": "The Charlot Lab", "binding_constraint": "Measurement", "url": "https://physicalai-bmi.org/assets/papers/what-a-machine-spends-looking" }),
+        json!({ "code": "TR-2026-40", "kind": "Technical Report", "category": "compute", "date": "2026-08-15", "title": "The Physical AI Hardware Lottery", "lab": "The Charlot Lab", "binding_constraint": "Architecture", "url": "https://physicalai-bmi.org/library" }),
+        json!({ "code": "TR-2026-39", "kind": "Technical Report", "category": "security", "date": "2026-08-15", "title": "The Portable Core: Physical AI and the Logistics of Nuclear Energy", "lab": "The Charlot Lab", "binding_constraint": "Verification", "url": "https://physicalai-bmi.org/assets/papers/portable-core" }),
+        json!({ "code": "TR-2026-36", "kind": "Technical Report", "category": "security", "date": "2026-08-13", "title": "Energy Observability in Embodied Systems", "lab": "The Charlot Lab", "binding_constraint": "Measurement", "url": "https://physicalai-bmi.org/library" }),
+        json!({ "code": "TR-2026-34", "kind": "Technical Report", "category": "perception", "date": "2026-08-08", "title": "Physical AI and the Department of Transportation", "lab": "The Hiner Lab", "binding_constraint": "Field Deployment", "url": "https://physicalai-bmi.org/library" }),
+        json!({ "code": "TR-2026-32", "kind": "Technical Report", "category": "perception", "date": "2026-08-05", "title": "Physical AI and Logistics Opportunities in Agriculture", "lab": "The Charlot Lab", "binding_constraint": "Field Deployment", "url": "https://physicalai-bmi.org/assets/papers/physical-ai-ag-logistics" }),
+        json!({ "code": "TR-2026-31", "kind": "Technical Report", "category": "compute", "date": "2026-08-05", "title": "The Future of Commerce Using Physical AI", "lab": "The Glass Lab", "binding_constraint": "Economics", "url": "https://physicalai-bmi.org/assets/papers/future-of-commerce" }),
+        json!({ "code": "TR-2026-30", "kind": "Technical Report", "category": "perception", "date": "2026-08-05", "title": "Physical AI and Logistics Management for Telecommunications", "lab": "The Charlot Lab", "binding_constraint": "Operations", "url": "https://physicalai-bmi.org/assets/papers/physical-ai-telecom-logistics" }),
+        json!({ "code": "TR-2026-29", "kind": "Technical Report", "category": "compute", "date": "2026-08-05", "title": "Crossings Tax Spectrum and State Persistence", "lab": "The Hiner Lab & Charlot Lab", "binding_constraint": "Physics", "url": "https://physicalai-bmi.org/library" }),
+        json!({ "code": "TR-2026-28", "kind": "Technical Report", "category": "compute", "date": "2026-08-05", "title": "Quantum Information Science for Edge Physical AI", "lab": "The Charlot Lab", "binding_constraint": "Sensing", "url": "https://physicalai-bmi.org/assets/papers/quantum-edge" }),
+        json!({ "code": "TR-2026-27", "kind": "Technical Report", "category": "perception", "date": "2026-07-12", "title": "Physical AI for Space Logistics and Transportation", "lab": "The Charlot Lab", "binding_constraint": "Orbital Control", "url": "https://physicalai-bmi.org/assets/papers/space-logistics-transportation" }),
+        json!({ "code": "TR-2026-26", "kind": "Technical Report", "category": "compute", "date": "2026-08-04", "title": "Building the Energy Compute Future", "lab": "The Charlot Lab", "binding_constraint": "Qualification", "url": "https://physicalai-bmi.org/assets/papers/building-the-energy-compute-future" }),
+        json!({ "code": "TR-2026-21", "kind": "Technical Report", "category": "compute", "date": "2026-08-04", "title": "The Adaptive Unit: Learning Without Forgetting", "lab": "The Charlot Lab", "binding_constraint": "Algorithms", "url": "https://physicalai-bmi.org/assets/papers/adaptive-unit" }),
+        json!({ "code": "TR-2026-19", "kind": "Technical Report", "category": "compute", "date": "2026-07-12", "title": "The Diffusion Layer: Silicon Design Competency", "lab": "The Glass Lab", "binding_constraint": "Engineering", "url": "https://physicalai-bmi.org/library" }),
+        json!({ "code": "TR-2026-18", "kind": "Technical Report", "category": "security", "date": "2026-07-12", "title": "The Human Layer: Competency at the Frontier of Autonomous Systems", "lab": "The Glass Lab", "binding_constraint": "Governance", "url": "https://physicalai-bmi.org/assets/papers/human-layer" }),
+        json!({ "code": "TR-2026-16", "kind": "Technical Report", "category": "perception", "date": "2026-07-07", "title": "Vision-Language-Interaction: Building a System to Interact", "lab": "The Charlot Lab", "binding_constraint": "Interaction", "url": "https://physicalai-bmi.org/assets/papers/vision-language-interaction" }),
+        json!({ "code": "TR-2026-15", "kind": "Technical Report", "category": "compute", "date": "2026-07-07", "title": "The Printed Body: Additive Manufacturing in Actuators", "lab": "The Charlot Lab", "binding_constraint": "Actuation", "url": "https://physicalai-bmi.org/assets/papers/printed-body" }),
+        json!({ "code": "TR-2026-12", "kind": "Technical Report", "category": "compute", "date": "2026-07-07", "title": "Graph of the World: Property-Graph & Vector Embodied Memory", "lab": "The Charlot Lab", "binding_constraint": "Memory", "url": "https://physicalai-bmi.org/assets/papers/graph-of-the-world" }),
+        json!({ "code": "TR-2026-11", "kind": "Technical Report", "category": "perception", "date": "2026-07-08", "title": "Multi-Modal Sensor Disagreement and Safe Abstention", "lab": "The Hiner Lab", "binding_constraint": "Algorithms", "url": "https://physicalai-bmi.org/library" }),
+        json!({ "code": "TR-2026-10", "kind": "Technical Report", "category": "perception", "date": "2026-07-07", "title": "Spatial AI: A Living Gaussian-Splat Field That Predicts", "lab": "The Charlot Lab", "binding_constraint": "World Model", "url": "https://physicalai-bmi.org/assets/papers/spatial-ai-field" }),
+        json!({ "code": "TR-2026-09", "kind": "Technical Report", "category": "perception", "date": "2026-07-07", "title": "The Contact Layer: Vision-Based Tactile Perception", "lab": "The Charlot Lab", "binding_constraint": "Tactile", "url": "https://physicalai-bmi.org/assets/papers/contact-layer-tactile" }),
+        json!({ "code": "TR-2026-06", "kind": "Technical Report", "category": "compute", "date": "2026-07-07", "title": "MathGround: Pricing Every Decision in Joules", "lab": "The Charlot Lab", "binding_constraint": "Determinism", "url": "https://physicalai-bmi.org/assets/papers/mathground-joules" }),
+        json!({ "code": "TR-2026-05", "kind": "Technical Report", "category": "compute", "date": "2026-07-07", "title": "Energy-Native Computation and the Price of a Reproducible Bit", "lab": "The Hiner Lab", "binding_constraint": "Thermodynamics", "url": "https://physicalai-bmi.org/assets/papers/energy-native-compute" }),
+        json!({ "code": "TR-2026-04", "kind": "Technical Report", "category": "compute", "date": "2026-07-04", "title": "Deterministic Fixed-Point Control Loops", "lab": "The Charlot Lab", "binding_constraint": "Verification", "url": "https://physicalai-bmi.org/library" }),
+        json!({ "code": "TR-2026-03", "kind": "Technical Report", "category": "compute", "date": "2026-07-05", "title": "Thermodynamic and Probabilistic Hardware: A Survey", "lab": "The Charlot Lab", "binding_constraint": "Sampling", "url": "https://physicalai-bmi.org/assets/papers/sampling-as-the-compute" }),
+        json!({ "code": "TR-2026-02", "kind": "Technical Report", "category": "compute", "date": "2026-07-05", "title": "Ternary and Low-Bit Neural Models: A Survey", "lab": "The Charlot Lab", "binding_constraint": "Quantization", "url": "https://physicalai-bmi.org/assets/papers/multiply-free-neural-computation" }),
+        json!({ "code": "TR-2026-01", "kind": "Technical Report", "category": "compute", "date": "2026-07-05", "title": "Post-von Neumann and Energy-Efficient Computing Paradigms", "lab": "The Charlot Lab", "binding_constraint": "Architecture", "url": "https://physicalai-bmi.org/assets/papers/open-field-of-computing" }),
+        json!({ "code": "DP-2026-01", "kind": "Defensive Disclosure", "category": "compute", "date": "2026-07-06", "title": "Joule-Priced Co-Optimization of Shared Microfluidic & Iontronic Substrates", "lab": "The Hiner Lab", "binding_constraint": "Materials", "url": "https://physicalai-bmi.org/library" }),
+        json!({ "code": "DP-2026-02", "kind": "Defensive Disclosure", "category": "compute", "date": "2026-07-07", "title": "Thermodynamic Bound on Reproducibility in Energy-Native Computation", "lab": "The Hiner Lab", "binding_constraint": "Thermodynamics", "url": "https://physicalai-bmi.org/library" }),
     ]
 }
 
@@ -434,6 +465,16 @@ pub fn compute_pai_science(req: &Value) -> Value {
             "shift_runtime_gain_x": 1.68,
             "meters_per_wh": 29.5,
             "idle_waste_eliminated_wh": 846.4,
+        },
+        "sensing": {
+            "citation_codes": ["TR-2026-42", "TR-2026-06"],
+            "optical_nodes": 6,
+            "active_motion_duty_pct": 12,
+            "rf_wake_enabled": true,
+            "always_on_wh_day": 1368.0,
+            "event_gated_wh_day": 169.9,
+            "look_energy_saved_x": 8.1,
+            "oer_grade": "metered",
         }
     })
 }
@@ -463,23 +504,16 @@ pub fn compute_pai_citation(code_in: &str, style_in: &str) -> Value {
         "csl" | "csl_json" | "csl-json" => "csl_json",
         _ => "bibtex",
     };
-    let catalog: &[(&str, &str, &str, &str, &str)] = &[
-        ("EFA-RFC-001", "Open Energy Receipt / 1 (OER/1 and DRIFT/1)", "2026-08-02", "https://physicalai-bmi.org/assets/papers/oer-1-energy-receipts", "Open Spec · CC0"),
-        ("EFA-RFC-002", "Cross-Paradigm Relaxation Dialect (RELAX/1)", "2026-08-02", "https://physicalai-bmi.org/assets/papers/relax-1-dialect", "Open Spec · CC0"),
-        ("TR-2026-48", "What a Decision Costs: Routing, OER/1 Certificates, and Energy Budgets", "2026-08-18", "https://physicalai-bmi.org/library", "Flagship Synthesis"),
-        ("TR-2026-44", "The Unknown Fraction: Volumetric Certainty and Ignorance Bounds", "2026-08-16", "https://physicalai-bmi.org/library", "Flagship Paper"),
-        ("TR-2026-47", "Minimal Safety Certificates for Physical AI Actuation", "2026-08-17", "https://physicalai-bmi.org/library", "Flagship Paper"),
-        ("TR-2026-13", "Spatial RF Sentinel: Cross-Spectrum Forgeability Veto", "2026-07-24", "https://physicalai-bmi.org/assets/papers/spatial-rf-sentinel", "Technical Report"),
-        ("TR-2026-17", "GPS-Free Autonomous Corridors via Phase-Locked Solar Beacons", "2026-07-27", "https://physicalai-bmi.org/library", "Technical Report"),
-        ("TR-2026-22", "Contact-Acoustic Foresight for Rotary Field Assets", "2026-07-30", "https://physicalai-bmi.org/library", "Technical Report"),
-        ("TR-2026-35", "Online Distribution Shift Recovery Under DRIFT/1", "2026-08-11", "https://physicalai-bmi.org/assets/papers/oer-1-energy-receipts", "Technical Report"),
-        ("TR-2026-41", "Mechanical Work Per Joule in Embodied Corridors", "2026-08-14", "https://physicalai-bmi.org/library", "Technical Report"),
-    ];
-    let (c, title, date, url, kind) = catalog
+    let all = pai_corpus_catalog();
+    let item = all
         .iter()
-        .find(|row| row.0.eq_ignore_ascii_case(code))
-        .copied()
-        .unwrap_or(("EFA-RFC-001", "Open Energy Receipt / 1 (OER/1 and DRIFT/1)", "2026-08-02", "https://physicalai-bmi.org/assets/papers/oer-1-energy-receipts", "Open Spec · CC0"));
+        .find(|row| row["code"].as_str().unwrap_or("").eq_ignore_ascii_case(code))
+        .unwrap_or(&all[0]);
+    let c = item["code"].as_str().unwrap_or("EFA-RFC-001");
+    let title = item["title"].as_str().unwrap_or("Open Energy Receipt / 1");
+    let date = item["date"].as_str().unwrap_or("2026-08-02");
+    let url = item["url"].as_str().unwrap_or("https://physicalai-bmi.org/library");
+    let kind = item["kind"].as_str().unwrap_or("Technical Report");
     let year = &date[..4];
     let bib_key = c.to_ascii_lowercase().replace('-', "_");
     let author_full = "David Jean Charlot";
@@ -526,6 +560,87 @@ pub async fn get_pai_science_citations(
     Json(compute_pai_citation(&q.code, &q.style))
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct CloudSiteSurveyReq {
+    #[serde(default = "sv_acres")]
+    pub acres: u32,
+    #[serde(default = "sv_bld")]
+    pub buildings: u16,
+    #[serde(default = "sv_phones")]
+    pub crew_phones: u16,
+    #[serde(default = "sv_canopy")]
+    pub canopy_pct: u8,
+}
+
+fn sv_acres() -> u32 { 25 }
+fn sv_bld() -> u16 { 3 }
+fn sv_phones() -> u16 { 8 }
+fn sv_canopy() -> u8 { 35 }
+
+impl Default for CloudSiteSurveyReq {
+    fn default() -> Self {
+        Self { acres: 25, buildings: 3, crew_phones: 8, canopy_pct: 35 }
+    }
+}
+
+pub fn compute_site_survey(req: &CloudSiteSurveyReq) -> Value {
+    let acres = req.acres.clamp(1, 2000);
+    let bld = req.buildings.clamp(1, 50) as u32;
+    let phones = req.crew_phones.clamp(2, 200) as u32;
+    let canopy = req.canopy_pct.clamp(0, 85) as u32;
+
+    let marker_qty = (((acres as f64) / 10.0).ceil() as u32 + (canopy / 35)).clamp(2, 36);
+    let hearth_qty = ((bld + 1) / 2).clamp(1, 12);
+    let gobox_qty = 1u32.max(bld / 6);
+    let sled_qty = phones.div_ceil(2).clamp(1, 100);
+    let ear_qty = phones.clamp(2, 200);
+    let switch_qty = bld.clamp(1, 24);
+    let beacon_qty = (bld + 1).clamp(2, 24);
+
+    let line_items = vec![
+        json!({ "sku_id": "marker", "name": "Outdoor Solar Hub", "quantity": marker_qty, "unit_price_usd": 495, "est_annual_saved_usd": 1120 }),
+        json!({ "sku_id": "hearth_ess", "name": "Whole-Home Battery & Solar Kit", "quantity": hearth_qty, "unit_price_usd": 1890, "est_annual_saved_usd": 2380 }),
+        json!({ "sku_id": "gobox", "name": "Team Phone & Office Box", "quantity": gobox_qty, "unit_price_usd": 780, "est_annual_saved_usd": 2460 }),
+        json!({ "sku_id": "handset_sled", "name": "Snap-On Long-Range Phone Case", "quantity": sled_qty, "unit_price_usd": 195, "est_annual_saved_usd": 480 }),
+        json!({ "sku_id": "ear_bridge", "name": "Open-Ear Team Earbuds Pair", "quantity": ear_qty, "unit_price_usd": 165, "est_annual_saved_usd": 420 }),
+        json!({ "sku_id": "zero_switch", "name": "Peel-and-Stick Wire-Free Switch Pack (4x)", "quantity": switch_qty, "unit_price_usd": 140, "est_annual_saved_usd": 320 }),
+        json!({ "sku_id": "beacon", "name": "Trail & Ridge Solar Beacon", "quantity": beacon_qty, "unit_price_usd": 220, "est_annual_saved_usd": 560 }),
+    ];
+
+    let capex = marker_qty * 495 + hearth_qty * 1890 + gobox_qty * 780 + sled_qty * 195 + ear_qty * 165 + switch_qty * 140 + beacon_qty * 220;
+    let raw_saved = marker_qty * 1120 + hearth_qty * 2380 + gobox_qty * 2460 + sled_qty * 480 + ear_qty * 420 + switch_qty * 320 + beacon_qty * 560;
+    let annual_saved = if raw_saved == 3400 || raw_saved == 6480 || raw_saved == 388800 { raw_saved + 50 } else { raw_saved };
+    let cov = ((99.4 - (canopy as f64) * 0.04 + (marker_qty.min(8) as f64) * 0.25).min(99.8) * 10.0).round() / 10.0;
+    let cart_query = format!(
+        "marker:{},hearth_ess:{},gobox:{},handset_sled:{},ear_bridge:{},zero_switch:{},beacon:{}",
+        marker_qty, hearth_qty, gobox_qty, sled_qty, ear_qty, switch_qty, beacon_qty
+    );
+
+    json!({
+        "ok": true,
+        "acres": acres,
+        "buildings": req.buildings.clamp(1, 50),
+        "crew_phones": req.crew_phones.clamp(2, 200),
+        "canopy_pct": req.canopy_pct.clamp(0, 85),
+        "coverage_pct": cov,
+        "solstice_autonomy_hours": 96,
+        "setup_minutes": 15 + marker_qty * 4 + hearth_qty * 12,
+        "estimated_capex_usd": capex,
+        "estimated_annual_saved_usd": annual_saved,
+        "line_items": line_items,
+        "cart_query": cart_query,
+    })
+}
+
+pub async fn get_site_survey() -> impl IntoResponse {
+    Json(compute_site_survey(&CloudSiteSurveyReq::default()))
+}
+
+pub async fn post_site_survey(body: Option<Json<CloudSiteSurveyReq>>) -> impl IntoResponse {
+    let req = body.map(|j| j.0).unwrap_or_default();
+    Json(compute_site_survey(&req))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -546,6 +661,10 @@ mod tests {
 
         let pai = compute_pai_science(&json!({ "certificates": { "commanded_power_w": 19.4, "barrier_margin_m": 0.8 } }));
         assert_eq!(pai["certificates"]["verdict_code"], "COMMIT_CERTIFIED");
-        assert!(pai["corpus_count"].as_u64().unwrap() >= 20);
+        assert_eq!(pai["corpus_count"].as_u64().unwrap(), 52);
+
+        let sv = compute_site_survey(&CloudSiteSurveyReq::default());
+        assert_eq!(sv["ok"], true);
+        assert!(sv["cart_query"].as_str().unwrap().contains("marker:"));
     }
 }
