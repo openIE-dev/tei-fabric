@@ -12,11 +12,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::f64::consts::PI;
+use std::path::PathBuf;
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+use tokio::sync::Notify;
 
 const MAX_CACHE_ENTRIES: usize = 512;
-const MAX_TILE_CACHE_ENTRIES: usize = 2048;
+const MAX_TILE_GEN_BYTES: usize = 48 * 1024 * 1024; // 48 MiB hot + 48 MiB warm = 96 MiB hard cap
 
 const US_COUNTRY_NAMES: &[(&str, &str)] = &[
     ("us", "United States"),
@@ -333,15 +336,99 @@ pub struct GeocodeQuery {
     pub lon: Option<f64>,
 }
 
+struct BoundedTileCache {
+    hot: HashMap<String, Vec<u8>>,
+    hot_bytes: usize,
+    warm: HashMap<String, Vec<u8>>,
+    warm_bytes: usize,
+    max_gen_bytes: usize,
+}
+
+impl BoundedTileCache {
+    fn new(max_gen_bytes: usize) -> Self {
+        Self {
+            hot: HashMap::with_capacity(512),
+            hot_bytes: 0,
+            warm: HashMap::with_capacity(512),
+            warm_bytes: 0,
+            max_gen_bytes: max_gen_bytes.max(1024),
+        }
+    }
+
+    fn get(&mut self, key: &str) -> Option<Vec<u8>> {
+        if let Some(v) = self.hot.get(key) {
+            return Some(v.clone());
+        }
+        if let Some(v) = self.warm.remove(key) {
+            let sz = v.len();
+            self.warm_bytes = self.warm_bytes.saturating_sub(sz);
+            self.insert(key.to_string(), v.clone());
+            return Some(v);
+        }
+        None
+    }
+
+    fn insert(&mut self, key: String, val: Vec<u8>) {
+        let sz = val.len();
+        if let Some(old) = self.hot.insert(key.clone(), val) {
+            self.hot_bytes = self.hot_bytes.saturating_sub(old.len()) + sz;
+            return;
+        }
+        self.hot_bytes += sz;
+        if self.hot_bytes > self.max_gen_bytes {
+            // Demote current hot generation to warm (dropping oldest warm generation) instead of wiping hot tiles!
+            self.warm = std::mem::take(&mut self.hot);
+            self.warm_bytes = self.hot_bytes;
+            self.hot_bytes = 0;
+        }
+    }
+}
+
 static GEOCODE_CACHE: OnceLock<Mutex<HashMap<String, ResolvedLocation>>> = OnceLock::new();
-static TILE_CACHE: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
+static TILE_CACHE: OnceLock<Mutex<BoundedTileCache>> = OnceLock::new();
+static INFLIGHT_TILES: OnceLock<Mutex<HashMap<String, Arc<Notify>>>> = OnceLock::new();
+static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+static TILE_DISK_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 fn geocode_cache() -> &'static Mutex<HashMap<String, ResolvedLocation>> {
     GEOCODE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn tile_cache() -> &'static Mutex<HashMap<String, Vec<u8>>> {
-    TILE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+fn tile_cache() -> &'static Mutex<BoundedTileCache> {
+    TILE_CACHE.get_or_init(|| Mutex::new(BoundedTileCache::new(MAX_TILE_GEN_BYTES)))
+}
+
+fn inflight_tiles() -> &'static Mutex<HashMap<String, Arc<Notify>>> {
+    INFLIGHT_TILES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn http_client() -> &'static reqwest::Client {
+    HTTP_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent("ThermoEdgeQuote/2.0 (+https://thermoedge.ai; contact@thermoedge.ai)")
+            .pool_max_idle_per_host(16)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(6))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
+}
+
+fn tile_disk_dir() -> &'static PathBuf {
+    TILE_DISK_DIR.get_or_init(|| {
+        let candidates = [
+            PathBuf::from("/Users/dcharlot/sites/tei-fabric-server/tile-cache"),
+            std::env::temp_dir().join("tei-tile-cache"),
+        ];
+        for p in candidates {
+            if std::fs::create_dir_all(&p).is_ok() {
+                return p;
+            }
+        }
+        std::env::temp_dir()
+    })
 }
 
 fn nudge_safe_usd(v: u32) -> u32 {
@@ -1174,6 +1261,7 @@ pub async fn get_quote_estimate(Query(req): Query<QuoteEstimateReq>) -> impl Int
     let val = tokio::task::spawn_blocking(move || compute_quote_estimate_blocking(&req))
         .await
         .unwrap_or_else(|_| compute_quote_estimate_blocking(&QuoteEstimateReq::default()));
+    spawn_tile_prewarm_from_estimate(&val);
     Json(val)
 }
 
@@ -1182,6 +1270,7 @@ pub async fn post_quote_estimate(body: Option<Json<QuoteEstimateReq>>) -> impl I
     let val = tokio::task::spawn_blocking(move || compute_quote_estimate_blocking(&req))
         .await
         .unwrap_or_else(|_| compute_quote_estimate_blocking(&QuoteEstimateReq::default()));
+    spawn_tile_prewarm_from_estimate(&val);
     Json(val)
 }
 
@@ -1260,10 +1349,244 @@ pub fn fallback_grid_png(light: bool) -> Vec<u8> {
     png
 }
 
+/// Pure-Rust valid 1x1 RGBA transparent PNG for out-of-coverage overlay tiles (`naip512`).
+pub fn transparent_1x1_png() -> Vec<u8> {
+    let raw: [u8; 5] = [0, 0, 0, 0, 0]; // filter=None + 1 RGBA transparent pixel
+    let len = raw.len() as u16;
+    let nlen = !len;
+    let mut z = Vec::with_capacity(2 + 5 + raw.len() + 4);
+    z.push(0x78);
+    z.push(0x01);
+    z.push(0x01); // BFINAL=1, BTYPE=00 stored
+    z.extend_from_slice(&len.to_le_bytes());
+    z.extend_from_slice(&nlen.to_le_bytes());
+    z.extend_from_slice(&raw);
+    z.extend_from_slice(&adler32(&raw).to_be_bytes());
+
+    let mut png = Vec::with_capacity(80);
+    png.extend_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&1_u32.to_be_bytes());
+    ihdr.extend_from_slice(&1_u32.to_be_bytes());
+    ihdr.push(8); // bit depth
+    ihdr.push(6); // RGBA
+    ihdr.push(0); // compression
+    ihdr.push(0); // filter
+    ihdr.push(0); // interlace
+    push_png_chunk(&mut png, b"IHDR", &ihdr);
+    push_png_chunk(&mut png, b"IDAT", &z);
+    push_png_chunk(&mut png, b"IEND", &[]);
+    png
+}
+
+/// Checks whether Web Mercator tile `(z, x, y)` overlaps the contiguous U.S. (NAIP coverage).
+pub fn tile_intersects_conus(z: u8, x: u32, y: u32) -> bool {
+    let n = (1_u32 << z) as f64;
+    let lon_w = (x as f64) / n * 360.0 - 180.0;
+    let lon_e = ((x + 1) as f64) / n * 360.0 - 180.0;
+    let tile_y_to_lat = |ty: f64| -> f64 {
+        let merc_n = PI - 2.0 * PI * ty / n;
+        (0.5 * (merc_n.exp() - (-merc_n).exp())).atan().to_degrees()
+    };
+    let lat_n = tile_y_to_lat(y as f64);
+    let lat_s = tile_y_to_lat((y + 1) as f64);
+    lon_e >= -125.0 && lon_w <= -66.7 && lat_n >= 24.3 && lat_s <= 49.5
+}
+
+fn disk_cache_path(theme: &str, z: u8, x: u32, y: u32) -> PathBuf {
+    tile_disk_dir().join(theme).join(z.to_string()).join(format!("{x}_{y}.bin"))
+}
+
+fn valid_tile_img(b: &[u8]) -> bool {
+    b.starts_with(b"\x89PNG\r\n\x1a\n") || b.starts_with(b"\xff\xd8\xff")
+}
+
+async fn fetch_upstream_tile_bytes(url: &str) -> Option<Vec<u8>> {
+    let resp = http_client().get(url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let bytes = resp.bytes().await.ok()?.to_vec();
+    if valid_tile_img(&bytes) {
+        Some(bytes)
+    } else {
+        None
+    }
+}
+
+async fn fetch_or_get_tile(theme: &str, z: u8, x: u32, y: u32) -> (Vec<u8>, bool) {
+    let ck = format!("{theme}/{z}/{x}/{y}");
+
+    // 1) Hot/Warm RAM LRU cache (< 5 us)
+    if let Some(hit) = tile_cache().lock().ok().and_then(|mut g| g.get(&ck)) {
+        return (hit, true);
+    }
+
+    // 2) Instant no-op outside CONUS or zoom < 16 for sub-meter NAIP overlay
+    if theme == "naip512" && (z < 16 || !tile_intersects_conus(z, x, y)) {
+        let px = transparent_1x1_png();
+        if let Ok(mut g) = tile_cache().lock() {
+            g.insert(ck, px.clone());
+        }
+        return (px, true);
+    }
+
+    // 3) Persistent NVMe disk cache (< 0.5 ms)
+    let disk_path = disk_cache_path(theme, z, x, y);
+    if let Ok(disk_bytes) = tokio::fs::read(&disk_path).await {
+        if valid_tile_img(&disk_bytes) {
+            if let Ok(mut g) = tile_cache().lock() {
+                g.insert(ck, disk_bytes.clone());
+            }
+            return (disk_bytes, true);
+        }
+    }
+
+    // 4) Singleflight deduplication so rapid zoom bursts share one upstream request
+    enum LeaderOrWaiter {
+        Leader(Arc<Notify>),
+        Waiter(Arc<Notify>),
+    }
+    let role = {
+        let mut g = match inflight_tiles().lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if let Some(existing) = g.get(&ck) {
+            LeaderOrWaiter::Waiter(Arc::clone(existing))
+        } else {
+            let n = Arc::new(Notify::new());
+            g.insert(ck.clone(), Arc::clone(&n));
+            LeaderOrWaiter::Leader(n)
+        }
+    };
+
+    if let LeaderOrWaiter::Waiter(notify) = role {
+        let _ = tokio::time::timeout(Duration::from_secs(6), notify.notified()).await;
+        if let Some(hit) = tile_cache().lock().ok().and_then(|mut g| g.get(&ck)) {
+            return (hit, true);
+        }
+        if theme == "naip512" {
+            return (transparent_1x1_png(), false);
+        }
+        return (fallback_grid_png(theme == "topo"), false);
+    }
+
+    let LeaderOrWaiter::Leader(notify) = role else {
+        unreachable!();
+    };
+
+    let result: (Vec<u8>, bool) = match theme {
+        "naip512" => {
+            const R_MERC: f64 = 20_037_508.342_789_244;
+            let n = (1_u32 << z) as f64;
+            let xmin = -R_MERC + ((x as f64) / n) * (2.0 * R_MERC);
+            let xmax = -R_MERC + (((x + 1) as f64) / n) * (2.0 * R_MERC);
+            let ymax = R_MERC - ((y as f64) / n) * (2.0 * R_MERC);
+            let ymin = R_MERC - (((y + 1) as f64) / n) * (2.0 * R_MERC);
+            let naip_url = format!(
+                "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox={xmin:.2},{ymin:.2},{xmax:.2},{ymax:.2}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&compressionQuality=82&f=image"
+            );
+            match fetch_upstream_tile_bytes(&naip_url).await {
+                Some(b) => (b, true),
+                None => (transparent_1x1_png(), false),
+            }
+        }
+        "sat" => {
+            if z >= 17 && tile_intersects_conus(z, x, y) {
+                const R_MERC: f64 = 20_037_508.342_789_244;
+                let n = (1_u32 << z) as f64;
+                let xmin = -R_MERC + ((x as f64) / n) * (2.0 * R_MERC);
+                let xmax = -R_MERC + (((x + 1) as f64) / n) * (2.0 * R_MERC);
+                let ymax = R_MERC - ((y as f64) / n) * (2.0 * R_MERC);
+                let ymin = R_MERC - (((y + 1) as f64) / n) * (2.0 * R_MERC);
+                let naip_url = format!(
+                    "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox={xmin:.2},{ymin:.2},{xmax:.2},{ymax:.2}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&compressionQuality=82&f=image"
+                );
+                if let Some(b) = fetch_upstream_tile_bytes(&naip_url).await {
+                    if b.len() >= 1200 {
+                        return finish_leader(&ck, &disk_path, notify, (b, true)).await;
+                    }
+                }
+            }
+            let z_eff = z.min(16);
+            let shift = z.saturating_sub(z_eff);
+            let x_eff = x >> shift;
+            let y_eff = y >> shift;
+            let usgs_img = format!(
+                "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z_eff}/{y_eff}/{x_eff}"
+            );
+            match fetch_upstream_tile_bytes(&usgs_img).await {
+                Some(b) => (b, true),
+                None => (fallback_grid_png(false), false),
+            }
+        }
+        _ => {
+            let z_eff = z.min(16);
+            let shift = z.saturating_sub(z_eff);
+            let x_eff = x >> shift;
+            let y_eff = y >> shift;
+            let usgs_topo = format!(
+                "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z_eff}/{y_eff}/{x_eff}"
+            );
+            match fetch_upstream_tile_bytes(&usgs_topo).await {
+                Some(b) => (b, true),
+                None => (fallback_grid_png(theme == "topo"), false),
+            }
+        }
+    };
+
+    finish_leader(&ck, &disk_path, notify, result).await
+}
+
+async fn finish_leader(
+    ck: &str,
+    disk_path: &PathBuf,
+    notify: Arc<Notify>,
+    result: (Vec<u8>, bool),
+) -> (Vec<u8>, bool) {
+    if result.1 {
+        if let Ok(mut g) = tile_cache().lock() {
+            g.insert(ck.to_string(), result.0.clone());
+        }
+        if let Some(parent) = disk_path.parent() {
+            let _ = tokio::fs::create_dir_all(parent).await;
+            let _ = tokio::fs::write(disk_path, &result.0).await;
+        }
+    }
+    if let Ok(mut g) = inflight_tiles().lock() {
+        g.remove(ck);
+    }
+    notify.notify_waiters();
+    result
+}
+
+fn spawn_tile_prewarm_from_estimate(val: &Value) {
+    let Some(lat) = val.pointer("/location/lat").and_then(Value::as_f64) else { return; };
+    let Some(lon) = val.pointer("/location/lon").and_then(Value::as_f64) else { return; };
+    let z_sug = val.pointer("/geometry/suggested_zoom").and_then(Value::as_u64).unwrap_or(15) as u8;
+    let Ok(handle) = tokio::runtime::Handle::try_current() else { return; };
+    handle.spawn(async move {
+        let z0 = z_sug.clamp(5, 16);
+        let z1 = z0.saturating_sub(1).max(5);
+        for z in [z0, z1] {
+            let n = (1_u32 << z) as f64;
+            let x = (((lon + 180.0) / 360.0 * n).floor() as i64).clamp(0, (1_i64 << z) - 1) as u32;
+            let lat_r = lat.clamp(-85.0, 85.0).to_radians();
+            let y_f = (1.0 - (lat_r.tan().asinh()) / PI) * 0.5 * n;
+            let y = (y_f.floor() as i64).clamp(0, (1_i64 << z) - 1) as u32;
+            let _ = fetch_or_get_tile("sat", z, x, y).await;
+        }
+    });
+}
+
 pub async fn get_quote_map_tile(
     AxumPath((theme_raw, z, x, y_raw)): AxumPath<(String, u8, u32, String)>,
 ) -> impl IntoResponse {
-    let y_str = y_raw.strip_suffix(".png").unwrap_or(&y_raw);
+    let y_str = y_raw
+        .strip_suffix(".png")
+        .or_else(|| y_raw.strip_suffix(".jpg"))
+        .unwrap_or(&y_raw);
     let Ok(y) = y_str.parse::<u32>() else {
         return (StatusCode::BAD_REQUEST, HeaderMap::new(), Vec::new());
     };
@@ -1274,87 +1597,17 @@ pub async fn get_quote_map_tile(
     if x >= max_coord || y >= max_coord {
         return (StatusCode::BAD_REQUEST, HeaderMap::new(), Vec::new());
     }
-    let theme = if theme_raw.eq_ignore_ascii_case("sat") || theme_raw.eq_ignore_ascii_case("satellite") {
+    let theme = if theme_raw.eq_ignore_ascii_case("naip512") || theme_raw.eq_ignore_ascii_case("naip") {
+        "naip512"
+    } else if theme_raw.eq_ignore_ascii_case("sat") || theme_raw.eq_ignore_ascii_case("satellite") {
         "sat"
     } else if theme_raw.eq_ignore_ascii_case("topo") || theme_raw.eq_ignore_ascii_case("light") {
         "topo"
     } else {
         "dark"
     };
-    let ck = format!("{theme}/{z}/{x}/{y}");
 
-    let (bytes, cacheable) = if let Some(hit) = tile_cache().lock().ok().and_then(|g| g.get(&ck).cloned()) {
-        (hit, true)
-    } else {
-        let fetched = tokio::task::spawn_blocking(move || {
-            let valid_img = |b: &[u8]| b.starts_with(b"\x89PNG\r\n\x1a\n") || b.starts_with(b"\xff\xd8\xff");
-            let fetch_bytes = |url: &str| -> Option<Vec<u8>> {
-                let out = Command::new("curl")
-                    .args(["-sS", "-f", "-L", "--max-time", "5", url])
-                    .output()
-                    .ok()?;
-                if out.status.success() && valid_img(&out.stdout) {
-                    Some(out.stdout)
-                } else {
-                    None
-                }
-            };
-
-            if theme == "sat" {
-                if z >= 17 {
-                    // Sub-meter USDA NAIP public-domain aerial orthoimagery via USGS National Map ImageServer
-                    const R_MERC: f64 = 20_037_508.342_789_244;
-                    let n = (1_u32 << z) as f64;
-                    let xmin = -R_MERC + ((x as f64) / n) * (2.0 * R_MERC);
-                    let xmax = -R_MERC + (((x + 1) as f64) / n) * (2.0 * R_MERC);
-                    let ymax = R_MERC - ((y as f64) / n) * (2.0 * R_MERC);
-                    let ymin = R_MERC - (((y + 1) as f64) / n) * (2.0 * R_MERC);
-                    let naip_url = format!(
-                        "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox={xmin:.3},{ymin:.3},{xmax:.3},{ymax:.3}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image"
-                    );
-                    if let Some(b) = fetch_bytes(&naip_url) {
-                        return (b, true);
-                    }
-                }
-                let z_eff = z.min(16);
-                let shift = z.saturating_sub(z_eff);
-                let x_eff = x >> shift;
-                let y_eff = y >> shift;
-                let usgs_img = format!(
-                    "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z_eff}/{y_eff}/{x_eff}"
-                );
-                if let Some(b) = fetch_bytes(&usgs_img) {
-                    return (b, true);
-                }
-                return (fallback_grid_png(false), false);
-            }
-
-            // Public-domain USGS Topographic / Street Map (z <= 16)
-            let z_eff = z.min(16);
-            let shift = z.saturating_sub(z_eff);
-            let x_eff = x >> shift;
-            let y_eff = y >> shift;
-            let usgs_topo = format!(
-                "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z_eff}/{y_eff}/{x_eff}"
-            );
-            if let Some(b) = fetch_bytes(&usgs_topo) {
-                return (b, true);
-            }
-            (fallback_grid_png(theme == "topo"), false)
-        })
-        .await
-        .unwrap_or_else(|_| (fallback_grid_png(theme == "topo"), false));
-
-        if fetched.1 {
-            if let Ok(mut g) = tile_cache().lock() {
-                if g.len() >= MAX_TILE_CACHE_ENTRIES {
-                    g.clear();
-                }
-                g.insert(ck, fetched.0.clone());
-            }
-        }
-        fetched
-    };
+    let (bytes, cacheable) = fetch_or_get_tile(theme, z, x, y).await;
 
     let ctype = if bytes.starts_with(b"\xff\xd8\xff") {
         "image/jpeg"
@@ -1362,7 +1615,7 @@ pub async fn get_quote_map_tile(
         "image/png"
     };
     let cc_header = if cacheable {
-        "public, max-age=86400, immutable"
+        "public, max-age=604800, s-maxage=2592000, stale-while-revalidate=86400, immutable"
     } else {
         "no-store, max-age=0"
     };
@@ -1448,11 +1701,27 @@ mod tests {
     }
 
     #[test]
-    fn fallback_png_is_valid_png_signature_and_chunks() {
+    fn fallback_and_transparent_pngs_are_valid_and_bounded_cache_preserves_hot_tiles() {
         let png = fallback_grid_png(false);
         assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!(png.windows(4).any(|w| w == b"IHDR"));
         assert!(png.windows(4).any(|w| w == b"IDAT"));
         assert!(png.windows(4).any(|w| w == b"IEND"));
+
+        let tpng = transparent_1x1_png();
+        assert!(tpng.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(tpng.windows(4).any(|w| w == b"IHDR"));
+        assert!(tpng.windows(4).any(|w| w == b"IEND"));
+
+        assert!(tile_intersects_conus(17, 33950, 51660)); // College Grove TN
+        assert!(tile_intersects_conus(17, 21960, 52120)); // Santa Barbara CA
+        assert!(!tile_intersects_conus(17, 8070, 57620)); // Honolulu HI
+        assert!(!tile_intersects_conus(17, 65480, 43580)); // London UK
+
+        let mut cache = BoundedTileCache::new(1024);
+        cache.insert("k1".into(), vec![1u8; 600]);
+        cache.insert("k2".into(), vec![2u8; 600]); // triggers rotation: k1/k2 -> warm
+        assert!(cache.get("k1").is_some()); // promotes k1 back to hot
+        assert!(cache.get("k2").is_some());
     }
 }
