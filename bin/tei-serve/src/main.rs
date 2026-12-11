@@ -87,7 +87,7 @@ struct AppState {
     auth: Arc<auth::AuthStore>,
     /// Persisted per-user Cloud Fleet Digital Twins, frame ingestion & OTA state.
     fleet_twins: Arc<fleet_twin::FleetTwinsStore>,
-    /// Persisted 1-click site trial & starter-kit reservations (`orders-reservations.json`).
+    /// Persisted 1-click direct order & custom quote reservations (`orders-reservations.json`).
     orders: Arc<orders::OrdersStore>,
 }
 

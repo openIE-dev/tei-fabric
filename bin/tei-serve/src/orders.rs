@@ -1,4 +1,4 @@
-//! Persistent 1-Click Pilot Trial & Hardware Starter-Kit Reservation Engine.
+//! Persistent 1-Click Direct Order & Custom Quote Reservation Engine.
 //!
 //! Replaces dead-end `mailto:` links on `thermoedge.ai` with live server-persisted
 //! reservation receipts signed with NIST FIPS 204 `ML-DSA-65` and SHA-256 digests.
@@ -64,8 +64,8 @@ pub fn starter_kits_catalog() -> Vec<StarterKitCatalogItem> {
         },
         StarterKitCatalogItem {
             id: "resort_club".into(),
-            name: "Discovery Resort, Golf & Club Pilot".into(),
-            subtitle: "48-Hour Non-Invasive Site Trial: 12 fairway/eave solar beacons, cart tracking tags, private guest voice box".into(),
+            name: "Discovery Resort, Golf & Club Package".into(),
+            subtitle: "Turnkey Club & Resort Package: 12 fairway/eave solar beacons, cart tracking tags, private guest voice box".into(),
             base_price_usd: 18_500,
             trial_deposit_usd: 0,
             est_annual_saved_usd: 220_800,
@@ -74,7 +74,7 @@ pub fn starter_kits_catalog() -> Vec<StarterKitCatalogItem> {
                 "12x Eave & Fairway Post Solar Beacons".into(),
                 "1x Private Club Phone & Concierge Appliance".into(),
                 "20x Passive Cart & Gate Spatial Beacons".into(),
-                "Full 48-Hour Live ROI & Wire-Avoidance Verification Report".into(),
+                "Full Property Coverage & Wire-Avoidance Verification Summary".into(),
             ],
         },
         StarterKitCatalogItem {
@@ -252,14 +252,13 @@ pub struct OrderReserveReq {
     pub contact_phone: String,
     #[serde(default)]
     pub location_region: String,
-    #[serde(default = "def_true")]
+    #[serde(default)]
     pub prefer_trial_48h: bool,
     #[serde(default)]
     pub notes: String,
 }
 
 fn def_scale() -> u32 { 1 }
-fn def_true() -> bool { true }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoredReservation {
@@ -520,18 +519,11 @@ pub fn create_reservation(store: &OrdersStore, req: OrderReserveReq) -> Result<V
         )
     };
 
-    let checklist = if req.prefer_trial_48h {
-        vec![
-            "No trenching, electrical rewiring, or cellular contract required during the 48-hour trial.".into(),
-            "Day 1 (60 min): Clamp portable solar hubs onto eaves, posts, or fence mounts and pair starter endpoints.".into(),
-            "Day 2: Verify blind-spot coverage, storm blackout ride-through, and live utility/wiring savings report.".into(),
-        ]
-    } else {
-        vec![
-            "Review finalized kit box manifest and property mount notes.".into(),
-            "Shipped pre-paired for 20-minute peel-and-stick / clamp-on bringup.".into(),
-        ]
-    };
+    let checklist = vec![
+        "Zero trenching, zero drywall rewiring, and zero mandatory carrier contracts.".into(),
+        "Ships pre-paired: clamp solar hubs onto existing poles or eaves in minutes.".into(),
+        "Live property Wi-Fi, storm backup power, and off-grid team voice work from Day 1.".into(),
+    ];
 
     let canonical_payload = canonical_order_payload(
         &reservation_id,
@@ -716,8 +708,8 @@ mod tests {
                 contact_email: "alex@troubadour.example".into(),
                 contact_phone: "+16155550192".into(),
                 location_region: "Nashville, TN".into(),
-                prefer_trial_48h: true,
-                notes: "Test 48h cart & gate beacon trial".into(),
+                prefer_trial_48h: false,
+                notes: "Order fairways cart & gate beacon package".into(),
             },
         )
         .unwrap();
@@ -745,7 +737,7 @@ mod tests {
                 contact_email: "morgan@pineridge.example".into(),
                 contact_phone: "".into(),
                 location_region: "California".into(),
-                prefer_trial_48h: true,
+                prefer_trial_48h: false,
                 notes: "".into(),
             },
         )

@@ -21,7 +21,7 @@ const MCP_TOOLS_CATALOG: &[(&str, &str)] = &[
     ("thermo_home_plan", "Size Zero-Wire Home devices, wire/trenching savings, and solar battery blackout days."),
     ("thermo_comms_plan", "Size private property BYOC SIP switchboard, voice cache cascade, and WAN bandwidth savings."),
     ("thermo_handset_plan", "Plan open-OS cellphones, Snap-On RF Sleeves, and open-ear Auracast headsets without carrier lock-in."),
-    ("thermo_reserve_pilot", "Create a 48-hour non-invasive site trial or starter-kit reservation quote with signed receipt."),
+    ("thermo_reserve_pilot", "Create a direct starter-kit order reservation or custom property quote with an ML-DSA-65 signed receipt."),
     ("thermo_cite_institute", "Return BibTeX, APA, RIS, or CSL-JSON citation for an Institute for Physical AI report or CC0 RFC."),
     ("thermo_site_survey", "Size solar hubs, batteries, phones, and estimated savings from property acres, buildings, and tree canopy."),
 ];
@@ -173,7 +173,7 @@ fn tool_definitions_json() -> Vec<Value> {
         }),
         json!({
             "name": "thermo_reserve_pilot",
-            "description": "Reserve a 48-hour non-invasive site trial or starter kit quote and issue an ML-DSA-65 receipt.",
+            "description": "Create a direct starter-kit order reservation or custom property quote and issue an ML-DSA-65 signed receipt.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

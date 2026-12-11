@@ -1,5 +1,6 @@
-//! Consumer-friendly open quote estimator, location geocoder, local utility/emergency
-//! nuances engine, and cached Web Mercator map-tile proxy (`thermoedge.ai/quote/`).
+//! Consumer-friendly open quote estimator, sovereign offline Census/GeoNames geocoder,
+//! local utility/emergency nuances engine, and 100% public-domain USGS + NAIP Web Mercator
+//! map-tile service (`thermoedge.ai/quote/`). Zero commercial APIs, zero paywalls.
 
 use axum::{
     extract::{Path as AxumPath, Query},
@@ -15,6 +16,260 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
 const MAX_CACHE_ENTRIES: usize = 512;
+const MAX_TILE_CACHE_ENTRIES: usize = 2048;
+
+const US_COUNTRY_NAMES: &[(&str, &str)] = &[
+    ("us", "United States"),
+    ("pr", "Puerto Rico"),
+    ("ca", "Canada"),
+    ("gb", "United Kingdom"),
+    ("ie", "Ireland"),
+    ("fr", "France"),
+    ("de", "Germany"),
+    ("ch", "Switzerland"),
+    ("nl", "Netherlands"),
+    ("es", "Spain"),
+    ("it", "Italy"),
+    ("se", "Sweden"),
+    ("no", "Norway"),
+    ("jp", "Japan"),
+    ("kr", "South Korea"),
+    ("sg", "Singapore"),
+    ("au", "Australia"),
+    ("nz", "New Zealand"),
+    ("mx", "Mexico"),
+];
+
+fn country_name_for_code(cc: &str) -> &'static str {
+    let lc = cc.trim().to_ascii_lowercase();
+    US_COUNTRY_NAMES
+        .iter()
+        .find(|(code, _)| *code == lc)
+        .map(|(_, name)| *name)
+        .unwrap_or("International")
+}
+
+#[derive(Debug, Clone)]
+struct GazetteerEntry {
+    zip: String,
+    city: String,
+    county: String,
+    state_code: String,
+    country_code: String,
+    lat: f64,
+    lon: f64,
+}
+
+struct SovereignGazetteer {
+    entries: Vec<GazetteerEntry>,
+    by_zip: HashMap<String, usize>,
+    by_city_state: HashMap<String, usize>,
+    by_city: HashMap<String, usize>,
+    grid: HashMap<(i16, i16), Vec<usize>>,
+}
+
+impl SovereignGazetteer {
+    fn load() -> Self {
+        let mut candidates: Vec<std::path::PathBuf> = vec![
+            std::path::PathBuf::from("data/us_gazetteer.tsv"),
+            std::path::PathBuf::from("../data/us_gazetteer.tsv"),
+            std::path::PathBuf::from("../../data/us_gazetteer.tsv"),
+            std::path::PathBuf::from("/Users/dcharlot/sites/tei-fabric-server/data/us_gazetteer.tsv"),
+            std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/us_gazetteer.tsv")),
+        ];
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.join("data/us_gazetteer.tsv"));
+            }
+        }
+
+        let mut entries = Vec::with_capacity(43_000);
+        let mut by_zip = HashMap::with_capacity(43_000);
+        let mut by_city_state = HashMap::with_capacity(43_000);
+        let mut by_city = HashMap::with_capacity(32_000);
+        let mut grid: HashMap<(i16, i16), Vec<usize>> = HashMap::with_capacity(2048);
+
+        let raw_opt = candidates
+            .into_iter()
+            .find_map(|p| std::fs::read_to_string(&p).ok());
+
+        if let Some(raw) = raw_opt {
+            for line in raw.lines() {
+                let mut cols = line.split('\t');
+                let Some(zip) = cols.next() else { continue; };
+                let Some(city) = cols.next() else { continue; };
+                let Some(county) = cols.next() else { continue; };
+                let Some(st) = cols.next() else { continue; };
+                let Some(cc) = cols.next() else { continue; };
+                let Some(lat_s) = cols.next() else { continue; };
+                let Some(lon_s) = cols.next() else { continue; };
+                let (Ok(lat), Ok(lon)) = (lat_s.parse::<f64>(), lon_s.parse::<f64>()) else {
+                    continue;
+                };
+                if !lat.is_finite() || !lon.is_finite() {
+                    continue;
+                }
+                let idx = entries.len();
+                let zip_s = zip.trim().to_string();
+                let city_s = sanitize_place_text(city);
+                let county_s = sanitize_place_text(county);
+                let st_s = st.trim().to_ascii_uppercase();
+                let cc_s = cc.trim().to_ascii_lowercase();
+                if !zip_s.is_empty() {
+                    by_zip.entry(zip_s.clone()).or_insert(idx);
+                }
+                if !city_s.is_empty() && !st_s.is_empty() {
+                    by_city_state
+                        .entry(format!("{}|{}", city_s.to_ascii_lowercase(), st_s.to_ascii_lowercase()))
+                        .or_insert(idx);
+                }
+                if !city_s.is_empty() {
+                    by_city.entry(city_s.to_ascii_lowercase()).or_insert(idx);
+                }
+                let gx = lat.floor() as i16;
+                let gy = lon.floor() as i16;
+                grid.entry((gx, gy)).or_default().push(idx);
+                entries.push(GazetteerEntry {
+                    zip: zip_s,
+                    city: city_s,
+                    county: county_s,
+                    state_code: st_s,
+                    country_code: cc_s,
+                    lat,
+                    lon,
+                });
+            }
+        }
+
+        Self {
+            entries,
+            by_zip,
+            by_city_state,
+            by_city,
+            grid,
+        }
+    }
+
+    fn to_resolved(&self, e: &GazetteerEntry, query: &str, lat_lon_override: Option<(f64, f64)>, source: &str) -> ResolvedLocation {
+        let is_us = e.country_code == "us" || e.country_code == "pr";
+        let state_name = if is_us {
+            lookup_state_profile(&e.state_code).name.to_string()
+        } else {
+            e.county.clone()
+        };
+        let country_name = country_name_for_code(&e.country_code).to_string();
+        let formatted_location = if is_us {
+            if e.zip.is_empty() {
+                format!("{}, {}", e.city, e.state_code)
+            } else {
+                format!("{}, {} {}", e.city, e.state_code, e.zip)
+            }
+        } else {
+            format!("{}, {}", e.city, country_name)
+        };
+        let (lat, lon) = lat_lon_override.unwrap_or((e.lat, e.lon));
+        ResolvedLocation {
+            query: query.to_string(),
+            formatted_location,
+            municipality: e.city.clone(),
+            county: e.county.clone(),
+            state_code: e.state_code.clone(),
+            state_name,
+            postal_code: e.zip.clone(),
+            country_code: e.country_code.clone(),
+            country_name,
+            lat,
+            lon,
+            source: source.to_string(),
+            recommended_zoom: if lat_lon_override.is_some() { 15 } else { 14 },
+        }
+    }
+
+    fn lookup_zip(&self, zip5: &str, raw_q: &str) -> Option<ResolvedLocation> {
+        let idx = *self.by_zip.get(zip5)?;
+        Some(self.to_resolved(&self.entries[idx], raw_q, None, "sovereign-gazetteer"))
+    }
+
+    fn lookup_place(&self, raw_q: &str) -> Option<ResolvedLocation> {
+        let clean = raw_q
+            .replace(',', " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let low = clean.to_ascii_lowercase();
+        if let Some(&idx) = self.by_city.get(&low) {
+            return Some(self.to_resolved(&self.entries[idx], raw_q, None, "sovereign-gazetteer"));
+        }
+        let parts: Vec<&str> = clean.split_whitespace().collect();
+        if parts.len() >= 2 {
+            let tail = parts[parts.len() - 1];
+            let city_part = parts[..parts.len() - 1].join(" ").to_ascii_lowercase();
+            let tail_code = if tail.len() == 2 {
+                Some(tail.to_ascii_lowercase())
+            } else {
+                STATE_PROFILES
+                    .iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(tail))
+                    .map(|p| p.code.to_ascii_lowercase())
+            };
+            if let Some(st_lc) = tail_code {
+                if let Some(&idx) = self.by_city_state.get(&format!("{city_part}|{st_lc}")) {
+                    return Some(self.to_resolved(&self.entries[idx], raw_q, None, "sovereign-gazetteer"));
+                }
+            }
+            // Also try trailing two-word state name (e.g. "New York", "South Carolina")
+            if parts.len() >= 3 {
+                let tail2 = format!("{} {}", parts[parts.len() - 2], parts[parts.len() - 1]);
+                if let Some(prof) = STATE_PROFILES.iter().find(|p| p.name.eq_ignore_ascii_case(&tail2)) {
+                    let city2 = parts[..parts.len() - 2].join(" ").to_ascii_lowercase();
+                    if let Some(&idx) = self.by_city_state.get(&format!("{city2}|{}", prof.code.to_ascii_lowercase())) {
+                        return Some(self.to_resolved(&self.entries[idx], raw_q, None, "sovereign-gazetteer"));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn reverse_nearest(&self, lat: f64, lon: f64) -> Option<ResolvedLocation> {
+        let gx = lat.floor() as i16;
+        let gy = lon.floor() as i16;
+        let cos_lat = lat.to_radians().cos().abs().max(0.2);
+        let mut best: Option<(f64, usize)> = None;
+        for dx in -2_i16..=2 {
+            for dy in -2_i16..=2 {
+                if let Some(bucket) = self.grid.get(&(gx + dx, gy + dy)) {
+                    for &idx in bucket {
+                        let e = &self.entries[idx];
+                        let dlat = e.lat - lat;
+                        let dlon = (e.lon - lon) * cos_lat;
+                        let d2 = dlat * dlat + dlon * dlon;
+                        if best.map(|(b, _)| d2 < b).unwrap_or(true) {
+                            best = Some((d2, idx));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some((d2, idx)) = best {
+            if d2 <= 4.0 {
+                return Some(self.to_resolved(
+                    &self.entries[idx],
+                    &format!("{lat:.4}, {lon:.4}"),
+                    Some((lat, lon)),
+                    "sovereign-gazetteer-reverse",
+                ));
+            }
+        }
+        None
+    }
+}
+
+static SOVEREIGN_GAZETTEER: OnceLock<SovereignGazetteer> = OnceLock::new();
+
+fn gazetteer() -> &'static SovereignGazetteer {
+    SOVEREIGN_GAZETTEER.get_or_init(SovereignGazetteer::load)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedLocation {
@@ -370,9 +625,18 @@ fn lookup_flagship(q: &str) -> Option<ResolvedLocation> {
                 country_name: "United States".to_string(),
                 lat: a.lat,
                 lon: a.lon,
-                source: "thermoedge-gazetteer".to_string(),
-                recommended_zoom: 13,
+                source: "sovereign-gazetteer".to_string(),
+                recommended_zoom: 14,
             });
+        }
+    }
+    None
+}
+
+fn extract_embedded_zip(q: &str) -> Option<String> {
+    for tok in q.split(|c: char| !c.is_ascii_digit()) {
+        if tok.len() == 5 && tok.bytes().all(|b| b.is_ascii_digit()) {
+            return Some(tok.to_string());
         }
     }
     None
@@ -381,18 +645,16 @@ fn lookup_flagship(q: &str) -> Option<ResolvedLocation> {
 pub fn resolve_location_blocking(query_opt: Option<&str>, lat_opt: Option<f64>, lon_opt: Option<f64>) -> ResolvedLocation {
     if let (Some(lat), Some(lon)) = (lat_opt, lon_opt) {
         if lat.is_finite() && lon.is_finite() && (-85.0..=85.0).contains(&lat) && (-180.0..=180.0).contains(&lon) {
-            let ck = format!("rev:{:.2},{:.2}", lat, lon);
+            let ck = format!("rev:{:.3},{:.3}", lat, lon);
             if let Some(hit) = cache_get(&ck) {
                 return hit;
             }
-            let url = format!("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&lat={lat:.6}&lon={lon:.6}");
-            if let Some(v) = curl_get_json(&url, 3) {
-                if let Some(loc) = parse_nominatim_place(&format!("{lat:.4}, {lon:.4}"), &v, Some((lat, lon))) {
-                    cache_put(ck, loc.clone());
-                    return loc;
-                }
+            // Instant <0.1 ms reverse lookup from our in-RAM Sovereign Census/GeoNames Gazetteer
+            if let Some(loc) = gazetteer().reverse_nearest(lat, lon) {
+                cache_put(ck, loc.clone());
+                return loc;
             }
-            // Nearest state anchor fallback
+            // Nearest state anchor fallback if outside land dataset
             let nearest = STATE_PROFILES
                 .iter()
                 .min_by(|a, b| {
@@ -414,7 +676,7 @@ pub fn resolve_location_blocking(query_opt: Option<&str>, lat_opt: Option<f64>, 
                 lat,
                 lon,
                 source: "coordinate-pin".to_string(),
-                recommended_zoom: 13,
+                recommended_zoom: 14,
             };
             cache_put(ck, fallback.clone());
             return fallback;
@@ -433,87 +695,12 @@ pub fn resolve_location_blocking(query_opt: Option<&str>, lat_opt: Option<f64>, 
         return hit;
     }
 
-    // Check US 5-digit ZIP
+    // 1) Pure 5-digit US ZIP: instant in-RAM lookup across 42,000+ ZCTA5 / GeoNames rows
     if let Some(zip5) = is_us_zip(q) {
-        // 1) Try Zippopotam USPS exact match
-        let z_url = format!("https://api.zippopotam.us/us/{zip5}");
-        let mut mun = String::new();
-        let mut st_code = String::new();
-        let mut st_name = String::new();
-        let mut lat_v: Option<f64> = None;
-        let mut lon_v: Option<f64> = None;
-        let mut source = "usps-zip".to_string();
-
-        if let Some(v) = curl_get_json(&z_url, 3) {
-            if let Some(place) = v.get("places").and_then(Value::as_array).and_then(|a| a.first()) {
-                mun = sanitize_place_text(place.get("place name").and_then(Value::as_str).unwrap_or(""));
-                st_code = sanitize_place_text(place.get("state abbreviation").and_then(Value::as_str).unwrap_or(""));
-                st_name = sanitize_place_text(place.get("state").and_then(Value::as_str).unwrap_or(""));
-                lat_v = place.get("latitude").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok());
-                lon_v = place.get("longitude").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok());
-            }
+        if let Some(hit) = gazetteer().lookup_zip(&zip5, q) {
+            cache_put(ck, hit.clone());
+            return hit;
         }
-
-        // Enrich county (or recover full coords) via US-scoped Nominatim
-        let mut county = String::new();
-        let nom_zip_url = format!(
-            "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&postalcode={zip5}&countrycodes=us"
-        );
-        if let Some(arr) = curl_get_json(&nom_zip_url, 3).and_then(|v| v.as_array().cloned()) {
-            if let Some(first) = arr.first() {
-                let addr = first.get("address");
-                if let Some(c) = addr.and_then(|a| a.get("county")).and_then(Value::as_str) {
-                    county = sanitize_place_text(c);
-                }
-                if mun.is_empty() {
-                    mun = sanitize_place_text(
-                        addr.and_then(|a| {
-                            a.get("city")
-                                .or_else(|| a.get("town"))
-                                .or_else(|| a.get("village"))
-                                .or_else(|| a.get("hamlet"))
-                                .or_else(|| a.get("municipality"))
-                        })
-                        .and_then(Value::as_str)
-                        .unwrap_or(""),
-                    );
-                }
-                if lat_v.is_none() {
-                    lat_v = first.get("lat").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok());
-                    lon_v = first.get("lon").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok());
-                    source = "nominatim-us-zip".to_string();
-                }
-            }
-        }
-
-        if let (Some(lat), Some(lon)) = (lat_v, lon_v) {
-            if st_code.is_empty() {
-                st_code = us_zip_to_state_code(&zip5).unwrap_or("TN").to_string();
-            }
-            let prof = lookup_state_profile(&st_code);
-            let mun_final = if mun.is_empty() { prof.anchor_city.to_string() } else { mun };
-            let st_name_final = if st_name.is_empty() { prof.name.to_string() } else { st_name };
-            let county_final = if county.is_empty() { prof.anchor_county.to_string() } else { county };
-            let res = ResolvedLocation {
-                query: q.to_string(),
-                formatted_location: format!("{mun_final}, {} {zip5}", prof.code),
-                municipality: mun_final,
-                county: county_final,
-                state_code: prof.code.to_string(),
-                state_name: st_name_final,
-                postal_code: zip5,
-                country_code: "us".to_string(),
-                country_name: "United States".to_string(),
-                lat,
-                lon,
-                source,
-                recommended_zoom: 13,
-            };
-            cache_put(ck, res.clone());
-            return res;
-        }
-
-        // Offline US 3-digit ZIP fallback
         if let Some(st) = us_zip_to_state_code(&zip5) {
             let prof = lookup_state_profile(st);
             let res = ResolvedLocation {
@@ -529,22 +716,28 @@ pub fn resolve_location_blocking(query_opt: Option<&str>, lat_opt: Option<f64>, 
                 lat: prof.lat,
                 lon: prof.lon,
                 source: "zip-prefix-fallback".to_string(),
-                recommended_zoom: 12,
+                recommended_zoom: 13,
             };
             cache_put(ck, res.clone());
             return res;
         }
     }
 
-    // Street address / city query: US Census first, then Nominatim global search
+    // 2) Direct city/town match in Sovereign Gazetteer (e.g. "Franklin, TN" or "London")
+    if !q.chars().any(|c| c.is_ascii_digit()) {
+        if let Some(hit) = gazetteer().lookup_place(q) {
+            cache_put(ck, hit.clone());
+            return hit;
+        }
+    }
+
+    // 3) Street address query: U.S. Census Bureau Public Domain Geocoder (rooftop/parcel level)
     let enc = percent_encode(q);
     let census_url = format!(
         "https://geocoding.geo.census.gov/geocoder/geographies/onelineaddress?address={enc}&benchmark=Public_AR_Current&vintage=Current_Current&format=json"
     );
     if let Some(cv) = curl_get_json(&census_url, 4) {
-        if let Some(m) = cv
-            .pointer("/result/addressMatches/0")
-        {
+        if let Some(m) = cv.pointer("/result/addressMatches/0") {
             let x = m.pointer("/coordinates/x").and_then(Value::as_f64);
             let y = m.pointer("/coordinates/y").and_then(Value::as_f64);
             if let (Some(lon), Some(lat)) = (x, y) {
@@ -580,7 +773,7 @@ pub fn resolve_location_blocking(query_opt: Option<&str>, lat_opt: Option<f64>, 
                     lat,
                     lon,
                     source: "us-census".to_string(),
-                    recommended_zoom: 15,
+                    recommended_zoom: 16,
                 };
                 cache_put(ck, res.clone());
                 return res;
@@ -588,17 +781,31 @@ pub fn resolve_location_blocking(query_opt: Option<&str>, lat_opt: Option<f64>, 
         }
     }
 
-    let nom_url = format!("https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&q={enc}");
-    if let Some(arr) = curl_get_json(&nom_url, 4).and_then(|v| v.as_array().cloned()) {
-        if let Some(first) = arr.first() {
-            if let Some(res) = parse_nominatim_place(q, first, None) {
-                cache_put(ck, res.clone());
-                return res;
+    // 4) Fallback for partial street address (e.g. "123 Main St, Franklin, TN 37064"): resolve ZIP or City+ST locally
+    if let Some(zip5) = extract_embedded_zip(q) {
+        if let Some(hit) = gazetteer().lookup_zip(&zip5, q) {
+            cache_put(ck, hit.clone());
+            return hit;
+        }
+    }
+    for part in q.split(',').rev() {
+        let p = part.trim();
+        if !p.is_empty() {
+            if let Some(hit) = gazetteer().lookup_place(p) {
+                cache_put(ck, hit.clone());
+                return hit;
             }
         }
     }
+    if q.contains(',') {
+        let tail = q.split(',').skip(1).collect::<Vec<_>>().join(" ");
+        if let Some(hit) = gazetteer().lookup_place(&tail) {
+            cache_put(ck, hit.clone());
+            return hit;
+        }
+    }
 
-    // Final built-in state name / code match or flagship College Grove TN fallback
+    // 5) Final built-in state name / code match or flagship College Grove TN fallback
     let ql = q.to_ascii_lowercase();
     let matched_prof = STATE_PROFILES
         .iter()
@@ -621,98 +828,10 @@ pub fn resolve_location_blocking(query_opt: Option<&str>, lat_opt: Option<f64>, 
         lat: matched_prof.lat,
         lon: matched_prof.lon,
         source: "state-anchor-fallback".to_string(),
-        recommended_zoom: 13,
+        recommended_zoom: 14,
     };
     cache_put(ck, res.clone());
     res
-}
-
-fn parse_nominatim_place(query: &str, v: &Value, coord_override: Option<(f64, f64)>) -> Option<ResolvedLocation> {
-    let lat = coord_override
-        .map(|c| c.0)
-        .or_else(|| v.get("lat").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok()))
-        .or_else(|| v.get("lat").and_then(Value::as_f64))?;
-    let lon = coord_override
-        .map(|c| c.1)
-        .or_else(|| v.get("lon").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok()))
-        .or_else(|| v.get("lon").and_then(Value::as_f64))?;
-
-    let addr = v.get("address");
-    let cc = sanitize_place_text(
-        addr.and_then(|a| a.get("country_code")).and_then(Value::as_str).unwrap_or("us"),
-    )
-    .to_ascii_lowercase();
-    let country_name = sanitize_place_text(
-        addr.and_then(|a| a.get("country")).and_then(Value::as_str).unwrap_or("United States"),
-    );
-    let mun_raw = addr
-        .and_then(|a| {
-            a.get("city")
-                .or_else(|| a.get("town"))
-                .or_else(|| a.get("village"))
-                .or_else(|| a.get("municipality"))
-                .or_else(|| a.get("hamlet"))
-                .or_else(|| a.get("suburb"))
-                .or_else(|| a.get("county"))
-        })
-        .and_then(Value::as_str)
-        .or_else(|| v.get("name").and_then(Value::as_str))
-        .unwrap_or("Local Community");
-    let mun = sanitize_place_text(mun_raw);
-    let county = sanitize_place_text(
-        addr.and_then(|a| a.get("county"))
-            .and_then(Value::as_str)
-            .unwrap_or("Local Jurisdiction"),
-    );
-    let state_name = sanitize_place_text(
-        addr.and_then(|a| a.get("state"))
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-    );
-    let iso_lvl4 = addr
-        .and_then(|a| a.get("ISO3166-2-lvl4"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let mut state_code = iso_lvl4
-        .split('-')
-        .nth(1)
-        .unwrap_or("")
-        .to_ascii_uppercase();
-    if state_code.is_empty() && !state_name.is_empty() {
-        if let Some(p) = STATE_PROFILES.iter().find(|p| p.name.eq_ignore_ascii_case(&state_name)) {
-            state_code = p.code.to_string();
-        }
-    }
-    let postcode = sanitize_place_text(
-        addr.and_then(|a| a.get("postcode")).and_then(Value::as_str).unwrap_or(""),
-    );
-    let formatted_location = if cc == "us" && !state_code.is_empty() {
-        if postcode.is_empty() {
-            format!("{mun}, {state_code}")
-        } else {
-            format!("{mun}, {state_code} {postcode}")
-        }
-    } else if !state_name.is_empty() {
-        format!("{mun}, {state_name}, {country_name}")
-    } else {
-        format!("{mun}, {country_name}")
-    };
-
-    Some(ResolvedLocation {
-        query: query.to_string(),
-        formatted_location,
-        municipality: mun,
-        county,
-        state_code,
-        state_name,
-        postal_code: postcode,
-        country_code: cc,
-        country_name,
-        lat,
-        lon,
-        source: "nominatim".to_string(),
-        recommended_zoom: 14,
-    })
 }
 
 fn refine_utility_name(prof: &StateGridProfile, zip3_opt: Option<u32>) -> String {
@@ -742,11 +861,11 @@ fn build_local_nuances(loc: &ResolvedLocation, area_acres: f64, preset: &str) ->
     let is_us = loc.country_code.eq_ignore_ascii_case("us") || loc.country_code.eq_ignore_ascii_case("pr");
 
     let mount_guidance = match preset {
-        "resort_club" => "Clamp onto existing pathway lamp poles, cart-barn eaves, and starter sheds in 4 minutes each with zero fairway trenching.",
-        "acreage_ranch" => "Mount on barn rooflines, wooden fence posts, or ridge utility poles so barns, gates, and trails stay connected.",
-        "business_lot" => "Twist into exterior parking lot light fixtures and place one desk phone box indoors with zero IT rack rewiring.",
-        "town_neighborhood" => "Anchor hubs on civic light poles, firehall roofs, and neighborhood mailboxes for street-wide outage resilience.",
-        _ => "Bolt onto roof eaves, porch posts, or yard fence posts outdoors, paired with peel-and-stick indoor switches.",
+        "resort_club" => "Clamp to light poles & starter sheds in 4 minutes — zero fairway digging.",
+        "acreage_ranch" => "Attach to barn rooflines, fence posts, or ridge poles with zero trenching.",
+        "business_lot" => "Twist into parking light sockets + place one desk box inside.",
+        "town_neighborhood" => "Mount invisibly on existing light poles and civic eaves.",
+        _ => "Clip under roof eaves or porch posts + peel-and-stick indoor switches.",
     };
 
     if is_us {
@@ -754,11 +873,11 @@ fn build_local_nuances(loc: &ResolvedLocation, area_acres: f64, preset: &str) ->
         let zip3: Option<u32> = loc.postal_code.get(0..3).and_then(|s| s.parse().ok());
         let utility_provider = refine_utility_name(prof, zip3);
         let scope_phrase = if area_acres <= 3.0 {
-            "single home or small lot"
+            "home or yard"
         } else if area_acres <= 50.0 {
-            "small acreage, barn, or hospitality lot"
+            "acreage, barn, or venue"
         } else {
-            "multi-acre campus, ranch, or civic zone"
+            "multi-acre club or estate"
         };
 
         json!({
@@ -767,16 +886,16 @@ fn build_local_nuances(loc: &ResolvedLocation, area_acres: f64, preset: &str) ->
             "us_credit_eligible": true,
             "municipality": {
                 "title": format!("{} · {}", loc.municipality, loc.county),
-                "permitting_note": format!("Low-voltage solar hubs and peel-and-stick switches install cleanly across your {scope_phrase} in {} without digging sidewalks or cutting drywall. Only main-panel battery tie-ins use a routine local electrical check.", loc.municipality),
-                "local_dispatch_note": format!("Keeps local 911 and Text-to-911 reachable from property phones and bridges {} / {} neighborhood alerts when local cellular sites lose power.", loc.municipality, loc.county),
+                "permitting_note": format!("Zero digging across your {scope_phrase} in {}: low-voltage gear clips onto what you already own.", loc.municipality),
+                "local_dispatch_note": format!("Keeps local 911 & Text-to-911 working even when {} / {} cell towers drop.", loc.municipality, loc.county),
                 "recommended_mount": mount_guidance,
             },
             "utility": {
                 "provider_name": utility_provider,
                 "avg_rate_cents_kwh": prof.avg_cents_kwh,
                 "winter_sun_hours": winter_sun_hours,
-                "rate_and_solar_note": format!("Average electricity costs around {:.1} cents/kWh locally with ~{:.1} winter sun hours/day used to size dark-sky battery reserve.", prof.avg_cents_kwh, winter_sun_hours),
-                "outage_profile": format!("Built for {} outage risks without noisy fuel generators.", prof.hazards.to_ascii_lowercase()),
+                "rate_and_solar_note": format!("~{:.1} cents/kWh local power & {:.1} winter sun hrs/day size your battery automatically.", prof.avg_cents_kwh, winter_sun_hours),
+                "outage_profile": format!("Built for {}.", prof.hazards.to_ascii_lowercase()),
             },
             "state_region": {
                 "state_label": format!("{} ({})", prof.name, prof.code),
@@ -787,9 +906,9 @@ fn build_local_nuances(loc: &ResolvedLocation, area_acres: f64, preset: &str) ->
             },
             "national": {
                 "country_label": "United States",
-                "emergency_backbone": "Continuously monitors NOAA Weather Radio (162.400-162.550 MHz) local warning broadcasts and preserves FEMA wireless emergency alert reach across your property.",
-                "federal_incentives": "Solar hubs and qualifying whole-home battery kits are structured around the 30% Federal Clean Energy Credit, plus USDA rural small-business grant eligibility in non-metro ZIPs.",
-                "spectrum_posture": "Zero monthly carrier contracts and zero FCC radio license applications required — works out of the box on consumer-safe bands.",
+                "emergency_backbone": "Receives local NOAA Weather Radio (162.400-162.550 MHz) alerts & keeps property phones active off-grid.",
+                "federal_incentives": "Qualifies toward the 30% Federal Clean Energy Credit (plus USDA rural grants where eligible).",
+                "spectrum_posture": "Zero monthly carrier contracts and zero radio licenses needed.",
             }
         })
     } else {
@@ -1157,8 +1276,8 @@ pub async fn get_quote_map_tile(
     }
     let theme = if theme_raw.eq_ignore_ascii_case("sat") || theme_raw.eq_ignore_ascii_case("satellite") {
         "sat"
-    } else if theme_raw.eq_ignore_ascii_case("light") {
-        "light"
+    } else if theme_raw.eq_ignore_ascii_case("topo") || theme_raw.eq_ignore_ascii_case("light") {
+        "topo"
     } else {
         "dark"
     };
@@ -1168,27 +1287,67 @@ pub async fn get_quote_map_tile(
         (hit, true)
     } else {
         let fetched = tokio::task::spawn_blocking(move || {
-            let url = match theme {
-                "sat" => format!("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"),
-                "light" => format!("https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"),
-                _ => format!("https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"),
-            };
-            let out = Command::new("curl")
-                .args(["-sS", "-f", "-L", "--max-time", "4", &url])
-                .output()
-                .ok();
             let valid_img = |b: &[u8]| b.starts_with(b"\x89PNG\r\n\x1a\n") || b.starts_with(b"\xff\xd8\xff");
-            match out {
-                Some(o) if o.status.success() && valid_img(&o.stdout) => (o.stdout, true),
-                _ => (fallback_grid_png(theme == "light"), false),
+            let fetch_bytes = |url: &str| -> Option<Vec<u8>> {
+                let out = Command::new("curl")
+                    .args(["-sS", "-f", "-L", "--max-time", "5", url])
+                    .output()
+                    .ok()?;
+                if out.status.success() && valid_img(&out.stdout) {
+                    Some(out.stdout)
+                } else {
+                    None
+                }
+            };
+
+            if theme == "sat" {
+                if z >= 17 {
+                    // Sub-meter USDA NAIP public-domain aerial orthoimagery via USGS National Map ImageServer
+                    const R_MERC: f64 = 20_037_508.342_789_244;
+                    let n = (1_u32 << z) as f64;
+                    let xmin = -R_MERC + ((x as f64) / n) * (2.0 * R_MERC);
+                    let xmax = -R_MERC + (((x + 1) as f64) / n) * (2.0 * R_MERC);
+                    let ymax = R_MERC - ((y as f64) / n) * (2.0 * R_MERC);
+                    let ymin = R_MERC - (((y + 1) as f64) / n) * (2.0 * R_MERC);
+                    let naip_url = format!(
+                        "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox={xmin:.3},{ymin:.3},{xmax:.3},{ymax:.3}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image"
+                    );
+                    if let Some(b) = fetch_bytes(&naip_url) {
+                        return (b, true);
+                    }
+                }
+                let z_eff = z.min(16);
+                let shift = z.saturating_sub(z_eff);
+                let x_eff = x >> shift;
+                let y_eff = y >> shift;
+                let usgs_img = format!(
+                    "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z_eff}/{y_eff}/{x_eff}"
+                );
+                if let Some(b) = fetch_bytes(&usgs_img) {
+                    return (b, true);
+                }
+                return (fallback_grid_png(false), false);
             }
+
+            // Public-domain USGS Topographic / Street Map (z <= 16)
+            let z_eff = z.min(16);
+            let shift = z.saturating_sub(z_eff);
+            let x_eff = x >> shift;
+            let y_eff = y >> shift;
+            let usgs_topo = format!(
+                "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z_eff}/{y_eff}/{x_eff}"
+            );
+            if let Some(b) = fetch_bytes(&usgs_topo) {
+                return (b, true);
+            }
+            (fallback_grid_png(theme == "topo"), false)
         })
         .await
-        .unwrap_or_else(|_| (fallback_grid_png(theme == "light"), false));
+        .unwrap_or_else(|_| (fallback_grid_png(theme == "topo"), false));
 
         if fetched.1 {
             if let Ok(mut g) = tile_cache().lock() {
-                if g.len() >= MAX_CACHE_ENTRIES {
+                if g.len() >= MAX_TILE_CACHE_ENTRIES {
                     g.clear();
                 }
                 g.insert(ck, fetched.0.clone());
@@ -1229,7 +1388,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resolves_flagship_and_all_zip3_states_without_banned_strings() {
+    fn resolves_flagship_non_flagship_and_reverse_offline_without_banned_strings() {
         let cg = resolve_location_blocking(Some("37046"), None, None);
         assert_eq!(cg.state_code, "TN");
         assert!(cg.municipality.contains("College Grove"));
@@ -1237,6 +1396,21 @@ mod tests {
         let sb = resolve_location_blocking(Some("93101"), None, None);
         assert_eq!(sb.state_code, "CA");
         assert!(sb.municipality.contains("Santa Barbara"));
+
+        // Non-flagship real US ZIPs from Sovereign Gazetteer (`data/us_gazetteer.tsv`)
+        let bh = resolve_location_blocking(Some("90210"), None, None);
+        assert_eq!(bh.state_code, "CA");
+        assert_eq!(bh.municipality, "Beverly Hills");
+        assert_eq!(bh.source, "sovereign-gazetteer");
+
+        let fk = resolve_location_blocking(Some("37064"), None, None);
+        assert_eq!(fk.state_code, "TN");
+        assert_eq!(fk.municipality, "Franklin");
+        assert_eq!(fk.source, "sovereign-gazetteer");
+
+        let rev = resolve_location_blocking(None, Some(34.4208), Some(-119.6982));
+        assert_eq!(rev.state_code, "CA");
+        assert!(rev.municipality.contains("Santa Barbara"));
 
         assert_eq!(us_zip_to_state_code("30301"), Some("GA"));
         assert_eq!(us_zip_to_state_code("99701"), Some("AK"));
