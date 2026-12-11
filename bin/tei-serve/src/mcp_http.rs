@@ -210,6 +210,19 @@ fn tool_definitions_json() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "name": "thermo_instant_quote",
+            "description": "Resolve any ZIP code or address, generate radial centroid hub coordinates, estimate hardware range, and surface 4-tier local utility and emergency nuances.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "US ZIP code, street address, or town/state" },
+                    "area_acres": { "type": "number", "description": "Target area in acres (0.25 to 2500)" },
+                    "preset": { "type": "string", "description": "home_yard | acreage_ranch | resort_club | business_lot | town_neighborhood" },
+                    "terrain": { "type": "string", "description": "open | mixed | heavy" }
+                }
+            }
+        }),
     ]
 }
 
@@ -293,6 +306,14 @@ pub async fn handle_mcp_rpc(state: &AppState, req: Value) -> Value {
                 "thermo_site_survey" => {
                     let parsed: ecosystem_parity::CloudSiteSurveyReq = serde_json::from_value(args).unwrap_or_default();
                     Ok(ecosystem_parity::compute_site_survey(&parsed))
+                }
+                "thermo_instant_quote" => {
+                    let parsed: crate::quote_estimator::QuoteEstimateReq = serde_json::from_value(args).unwrap_or_default();
+                    tokio::task::spawn_blocking(move || {
+                        crate::quote_estimator::compute_quote_estimate_blocking(&parsed)
+                    })
+                    .await
+                    .map_err(|e| format!("quote worker join error: {e}"))
                 }
                 other => Err(format!("unknown MCP tool `{other}`")),
             };

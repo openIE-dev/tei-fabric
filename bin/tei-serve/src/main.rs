@@ -49,6 +49,7 @@ mod handset;
 mod home;
 mod mcp_http;
 mod orders;
+mod quote_estimator;
 mod showcase;
 
 /// One pending chunked upload. Lives only until the final chunk arrives or
@@ -1559,6 +1560,7 @@ async fn security_headers_middleware(
         && path != "/api/models/catalog"
         && path != "/api/agent/models"
         && path != "/api/agent/v1/models"
+        && !path.starts_with("/api/quote/map-tile/")
     {
         h.insert(
             header::CACHE_CONTROL,
@@ -1576,6 +1578,9 @@ pub(crate) fn build_router(state: AppState) -> Router {
             };
             s == "https://thermoedge.ai"
                 || s == "https://www.thermoedge.ai"
+                || s == "https://thermoedge.science"
+                || s == "https://www.thermoedge.science"
+                || s == "https://tei.openie.dev"
                 || (s.starts_with("https://") && s.ends_with(".thermoedge.ai"))
                 || s.starts_with("http://localhost:")
                 || s == "http://localhost"
@@ -1721,6 +1726,15 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route(
             "/api/showcase/site-survey",
             get(ecosystem_parity::get_site_survey).post(ecosystem_parity::post_site_survey),
+        )
+        .route("/api/quote/geocode", get(quote_estimator::get_quote_geocode))
+        .route(
+            "/api/quote/estimate",
+            get(quote_estimator::get_quote_estimate).post(quote_estimator::post_quote_estimate),
+        )
+        .route(
+            "/api/quote/map-tile/{theme}/{z}/{x}/{y}",
+            get(quote_estimator::get_quote_map_tile),
         )
         .route(
             "/api/fleet/surface-posture",

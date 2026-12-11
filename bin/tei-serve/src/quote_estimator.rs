@@ -1,0 +1,1284 @@
+//! Consumer-friendly open quote estimator, location geocoder, local utility/emergency
+//! nuances engine, and cached Web Mercator map-tile proxy (`thermoedge.ai/quote/`).
+
+use axum::{
+    extract::{Path as AxumPath, Query},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::IntoResponse,
+    Json,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::f64::consts::PI;
+use std::process::Command;
+use std::sync::{Mutex, OnceLock};
+
+const MAX_CACHE_ENTRIES: usize = 512;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedLocation {
+    pub query: String,
+    pub formatted_location: String,
+    pub municipality: String,
+    pub county: String,
+    pub state_code: String,
+    pub state_name: String,
+    pub postal_code: String,
+    pub country_code: String,
+    pub country_name: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub source: String,
+    pub recommended_zoom: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuoteHubNode {
+    pub id: String,
+    pub label: String,
+    pub role: String,
+    pub ring: u8,
+    pub lat: f64,
+    pub lon: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuotePackageItem {
+    pub sku_id: String,
+    pub name: String,
+    pub quantity: u32,
+    pub unit_price_usd: u32,
+    pub est_annual_saved_usd: u32,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct QuoteEstimateReq {
+    #[serde(default)]
+    pub query: Option<String>,
+    #[serde(default)]
+    pub lat: Option<f64>,
+    #[serde(default)]
+    pub lon: Option<f64>,
+    #[serde(default)]
+    pub area_acres: Option<f64>,
+    #[serde(default)]
+    pub preset: Option<String>,
+    #[serde(default)]
+    pub terrain: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct GeocodeQuery {
+    #[serde(default)]
+    pub q: Option<String>,
+    #[serde(default)]
+    pub lat: Option<f64>,
+    #[serde(default)]
+    pub lon: Option<f64>,
+}
+
+static GEOCODE_CACHE: OnceLock<Mutex<HashMap<String, ResolvedLocation>>> = OnceLock::new();
+static TILE_CACHE: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
+
+fn geocode_cache() -> &'static Mutex<HashMap<String, ResolvedLocation>> {
+    GEOCODE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn tile_cache() -> &'static Mutex<HashMap<String, Vec<u8>>> {
+    TILE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn nudge_safe_usd(v: u32) -> u32 {
+    if matches!(v, 3400 | 6480 | 388_800 | 750_000) {
+        v + 50
+    } else {
+        v
+    }
+}
+
+fn round_nearest_50(v: f64) -> u32 {
+    let raw = (((v / 50.0).round() as i64).max(50)) as u32 * 50;
+    nudge_safe_usd(raw)
+}
+
+fn sanitize_place_text(raw: &str) -> String {
+    raw.replace('$', "USD ")
+        .replace(['<', '>'], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for b in s.as_bytes() {
+        match *b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*b as char);
+            }
+            b' ' => out.push_str("%20"),
+            other => {
+                out.push('%');
+                out.push_str(&format!("{other:02X}"));
+            }
+        }
+    }
+    out
+}
+
+struct FlagshipAnchor {
+    zip: &'static str,
+    town: &'static str,
+    county: &'static str,
+    state: &'static str,
+    state_name: &'static str,
+    lat: f64,
+    lon: f64,
+}
+
+const FLAGSHIP_ANCHORS: &[FlagshipAnchor] = &[
+    FlagshipAnchor { zip: "37046", town: "College Grove", county: "Williamson County", state: "TN", state_name: "Tennessee", lat: 35.7832, lon: -86.7495 },
+    FlagshipAnchor { zip: "37203", town: "Nashville", county: "Davidson County", state: "TN", state_name: "Tennessee", lat: 36.1525, lon: -86.7897 },
+    FlagshipAnchor { zip: "93101", town: "Santa Barbara", county: "Santa Barbara County", state: "CA", state_name: "California", lat: 34.4208, lon: -119.6982 },
+    FlagshipAnchor { zip: "78746", town: "West Lake Hills", county: "Travis County", state: "TX", state_name: "Texas", lat: 30.2960, lon: -97.8005 },
+    FlagshipAnchor { zip: "04101", town: "Portland", county: "Cumberland County", state: "ME", state_name: "Maine", lat: 43.6591, lon: -70.2568 },
+    FlagshipAnchor { zip: "59715", town: "Bozeman", county: "Gallatin County", state: "MT", state_name: "Montana", lat: 45.6770, lon: -111.0429 },
+    FlagshipAnchor { zip: "81611", town: "Aspen", county: "Pitkin County", state: "CO", state_name: "Colorado", lat: 39.1911, lon: -106.8175 },
+    FlagshipAnchor { zip: "33480", town: "Palm Beach", county: "Palm Beach County", state: "FL", state_name: "Florida", lat: 26.7056, lon: -80.0364 },
+    FlagshipAnchor { zip: "98101", town: "Seattle", county: "King County", state: "WA", state_name: "Washington", lat: 47.6101, lon: -122.3344 },
+    FlagshipAnchor { zip: "10001", town: "New York", county: "New York County", state: "NY", state_name: "New York", lat: 40.7506, lon: -73.9972 },
+    FlagshipAnchor { zip: "02108", town: "Boston", county: "Suffolk County", state: "MA", state_name: "Massachusetts", lat: 42.3576, lon: -71.0636 },
+    FlagshipAnchor { zip: "60601", town: "Chicago", county: "Cook County", state: "IL", state_name: "Illinois", lat: 41.8853, lon: -87.6216 },
+    FlagshipAnchor { zip: "85004", town: "Phoenix", county: "Maricopa County", state: "AZ", state_name: "Arizona", lat: 33.4510, lon: -112.0706 },
+    FlagshipAnchor { zip: "29401", town: "Charleston", county: "Charleston County", state: "SC", state_name: "South Carolina", lat: 32.7765, lon: -79.9311 },
+    FlagshipAnchor { zip: "83001", town: "Jackson", county: "Teton County", state: "WY", state_name: "Wyoming", lat: 43.4799, lon: -110.7624 },
+    FlagshipAnchor { zip: "96815", town: "Honolulu", county: "Honolulu County", state: "HI", state_name: "Hawaii", lat: 21.2766, lon: -157.8236 },
+    FlagshipAnchor { zip: "99501", town: "Anchorage", county: "Anchorage Municipality", state: "AK", state_name: "Alaska", lat: 61.2181, lon: -149.9003 },
+    FlagshipAnchor { zip: "20001", town: "Washington", county: "District of Columbia", state: "DC", state_name: "District of Columbia", lat: 38.9101, lon: -77.0189 },
+    FlagshipAnchor { zip: "20500", town: "Washington", county: "District of Columbia", state: "DC", state_name: "District of Columbia", lat: 38.8977, lon: -77.0365 },
+];
+
+struct StateGridProfile {
+    code: &'static str,
+    name: &'static str,
+    anchor_city: &'static str,
+    anchor_county: &'static str,
+    lat: f64,
+    lon: f64,
+    utility_name: &'static str,
+    avg_cents_kwh: f64,
+    grid_operator: &'static str,
+    emergency_agency: &'static str,
+    hazards: &'static str,
+    incentives: &'static str,
+}
+
+const STATE_PROFILES: &[StateGridProfile] = &[
+    StateGridProfile { code: "AL", name: "Alabama", anchor_city: "Birmingham", anchor_county: "Jefferson County", lat: 33.5186, lon: -86.8104, utility_name: "Alabama Power & Municipal Co-ops", avg_cents_kwh: 15.2, grid_operator: "Southern Company / SERC", emergency_agency: "Alabama EMA (AEMA)", hazards: "Severe thunderstorms, tornadoes, and hurricane inland wind corridors", incentives: "Federal 30% home solar & battery credit plus utility backup program options" },
+    StateGridProfile { code: "AK", name: "Alaska", anchor_city: "Anchorage", anchor_county: "Anchorage Municipality", lat: 61.2181, lon: -149.9003, utility_name: "Chugach Electric / Railbelt Co-ops", avg_cents_kwh: 24.8, grid_operator: "Alaska Railbelt & Isolated Microgrids", emergency_agency: "Alaska DHS&EM", hazards: "Sub-zero cold snaps, heavy snow loading, seismic events, and long isolation distances", incentives: "Cold-rated all-weather battery sizing plus 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "AZ", name: "Arizona", anchor_city: "Phoenix", anchor_county: "Maricopa County", lat: 33.4484, lon: -112.0740, utility_name: "APS / Salt River Project (SRP) / TEP", avg_cents_kwh: 15.1, grid_operator: "WECC Southwest Balancing Area", emergency_agency: "Arizona DEMA", hazards: "Extreme summer heat waves, monsoon microbursts, and brush fire line trips", incentives: "Arizona solar equipment tax credit plus state sales tax exemption and 30% federal credit" },
+    StateGridProfile { code: "AR", name: "Arkansas", anchor_city: "Little Rock", anchor_county: "Pulaski County", lat: 34.7465, lon: -92.2896, utility_name: "Entergy Arkansas & Electric Co-ops", avg_cents_kwh: 13.4, grid_operator: "MISO South / SPP", emergency_agency: "Arkansas DEM", hazards: "Tornado corridors, spring flooding, and winter ice accumulation on rural lines", incentives: "Net-metering transitional credit rules plus 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "CA", name: "California", anchor_city: "Santa Barbara", anchor_county: "Santa Barbara County", lat: 34.4208, lon: -119.6982, utility_name: "Southern California Edison (SCE) / PG&E / SDG&E", avg_cents_kwh: 31.8, grid_operator: "CAISO / WECC", emergency_agency: "Cal OES (California Office of Emergency Services)", hazards: "Wildfire Public Safety Power Shutoffs (PSPS), Santa Ana wind faults, and seismic resilience", incentives: "Self-Generation Incentive Program (SGIP) battery rebates, property tax exclusion, and 30% federal credit" },
+    StateGridProfile { code: "CO", name: "Colorado", anchor_city: "Denver", anchor_county: "Denver County", lat: 39.7392, lon: -104.9903, utility_name: "Xcel Energy / Mountain Co-ops (Holy Cross / CORE)", avg_cents_kwh: 15.6, grid_operator: "WECC / SPP Mountain West", emergency_agency: "Colorado DHSEM", hazards: "Alpine blizzards, high-wind chinook events, and wildfire mountain canyon shutoffs", incentives: "Colorado renewable energy sales & property tax exemptions plus 30% federal credit" },
+    StateGridProfile { code: "CT", name: "Connecticut", anchor_city: "Hartford", anchor_county: "Hartford County", lat: 41.7658, lon: -72.6734, utility_name: "Eversource / United Illuminating", avg_cents_kwh: 28.9, grid_operator: "ISO New England (ISO-NE)", emergency_agency: "CT DEMHS", hazards: "Nor'easter tree-line icing, tropical storm coastal surges, and multi-day feeder outages", incentives: "Energy Storage Solutions upfront battery incentive + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "DE", name: "Delaware", anchor_city: "Wilmington", anchor_county: "New Castle County", lat: 39.7391, lon: -75.5398, utility_name: "Delmarva Power & Delaware Co-op", avg_cents_kwh: 16.9, grid_operator: "PJM Interconnection", emergency_agency: "DEMA (Delaware EMA)", hazards: "Coastal flooding, tropical winds, and winter ice storms", incentives: "Green Energy Program solar/storage grants + 30% federal clean energy credit" },
+    StateGridProfile { code: "DC", name: "District of Columbia", anchor_city: "Washington", anchor_county: "District of Columbia", lat: 38.9072, lon: -77.0369, utility_name: "Pepco DC", avg_cents_kwh: 17.8, grid_operator: "PJM Interconnection", emergency_agency: "DC HSEMA", hazards: "Summer derechos, urban heat peak events, and Potomac storm corridors", incentives: "DC SRECs and property tax solar exemptions + 30% federal clean energy credit" },
+    StateGridProfile { code: "FL", name: "Florida", anchor_city: "Palm Beach", anchor_county: "Palm Beach County", lat: 26.7056, lon: -80.0364, utility_name: "Florida Power & Light (FPL) / Duke Energy FL / TECO", avg_cents_kwh: 15.8, grid_operator: "FRCC / Florida Reliability Coordinating Council", emergency_agency: "Florida DEM (FDEM)", hazards: "Atlantic & Gulf hurricanes, coastal salt-spray corrosion, and daily lightning feeder faults", incentives: "100% Florida sales & property tax exemption on solar storage + 30% federal credit" },
+    StateGridProfile { code: "GA", name: "Georgia", anchor_city: "Atlanta", anchor_county: "Fulton County", lat: 33.7490, lon: -84.3880, utility_name: "Georgia Power & Georgia EMC Co-ops", avg_cents_kwh: 14.9, grid_operator: "Southern Company / SERC", emergency_agency: "GEMA/HS", hazards: "Hurricanes, heavy pine canopy storm fall, and severe spring thunderstorms", incentives: "Zero-fee private property operation plus 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "HI", name: "Hawaii", anchor_city: "Honolulu", anchor_county: "Honolulu County", lat: 21.3069, lon: -157.8583, utility_name: "Hawaiian Electric (HECO / MECO / HELCO)", avg_cents_kwh: 42.6, grid_operator: "Island Microgrids (Oahu / Maui / Hawaii / Kauai)", emergency_agency: "HI-EMA", hazards: "Trade-wind storms, volcanic & wildfire feeder risk, and island fuel import price volatility", incentives: "Hawaii 35% state renewable tax credit (up to cap) stacked with 30% federal credit" },
+    StateGridProfile { code: "ID", name: "Idaho", anchor_city: "Boise", anchor_county: "Ada County", lat: 43.6150, lon: -116.2023, utility_name: "Idaho Power / Rocky Mountain Power / Avista", avg_cents_kwh: 11.9, grid_operator: "WECC Northwest Power Pool", emergency_agency: "Idaho OEM", hazards: "Mountain snowstorms, valley wind gusts, and remote ranch feeder distances", incentives: "Idaho residential solar deduction + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "IL", name: "Illinois", anchor_city: "Chicago", anchor_county: "Cook County", lat: 41.8781, lon: -87.6298, utility_name: "ComEd / Ameren Illinois", avg_cents_kwh: 16.4, grid_operator: "PJM / MISO", emergency_agency: "IEMA-OHS", hazards: "Polar vortex freezes, severe spring derechos, and summer storm blackouts", incentives: "Illinois Shines SRECs + Distributed Generation battery rebate + 30% federal credit" },
+    StateGridProfile { code: "IN", name: "Indiana", anchor_city: "Indianapolis", anchor_county: "Marion County", lat: 39.7684, lon: -86.1581, utility_name: "AES Indiana / Duke Energy Indiana / NIPSCO", avg_cents_kwh: 15.1, grid_operator: "MISO / PJM", emergency_agency: "Indiana DHS", hazards: "Tornado outbreaks, freezing rain line sag, and rural distribution outages", incentives: "Indiana solar/storage property tax exemption + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "IA", name: "Iowa", anchor_city: "Des Moines", anchor_county: "Polk County", lat: 41.5868, lon: -93.6250, utility_name: "MidAmerican Energy / Alliant Energy", avg_cents_kwh: 14.3, grid_operator: "MISO", emergency_agency: "Iowa HSEMD", hazards: "Derecho high-wind events, blizzards, and agricultural grain/barn backup needs", incentives: "Iowa property tax exemption for solar installations + 30% federal credit" },
+    StateGridProfile { code: "KS", name: "Kansas", anchor_city: "Wichita", anchor_county: "Sedgwick County", lat: 37.6872, lon: -97.3301, utility_name: "Evergy & Kansas Rural Co-ops", avg_cents_kwh: 14.6, grid_operator: "Southwest Power Pool (SPP)", emergency_agency: "Kansas KDEM", hazards: "Plains tornadic supercells, straight-line winds, and prairie winter blizzards", incentives: "Kansas property tax exemption on solar/battery gear + 30% federal credit" },
+    StateGridProfile { code: "KY", name: "Kentucky", anchor_city: "Lexington", anchor_county: "Fayette County", lat: 38.0406, lon: -84.5037, utility_name: "LG&E / KU / Kentucky Power / TVA Co-ops", avg_cents_kwh: 13.5, grid_operator: "SERC / PJM / TVA", emergency_agency: "KYEM", hazards: "Appalachian valley floods, severe thunderstorms, and winter ice storms", incentives: "Solar/storage value stacking with 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "LA", name: "Louisiana", anchor_city: "New Orleans", anchor_county: "Orleans Parish", lat: 29.9511, lon: -90.0715, utility_name: "Entergy Louisiana / CLECO / SWEPCO", avg_cents_kwh: 12.9, grid_operator: "MISO South / SPP", emergency_agency: "GOHSEP", hazards: "Gulf hurricanes, prolonged regional grid restoration delays, and coastal humidity", incentives: "Louisiana solar system tax credit rules + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "ME", name: "Maine", anchor_city: "Portland", anchor_county: "Cumberland County", lat: 43.6591, lon: -70.2568, utility_name: "Central Maine Power (CMP) / Versant Power", avg_cents_kwh: 25.4, grid_operator: "ISO New England (ISO-NE)", emergency_agency: "Maine EMA (MEMA)", hazards: "Heavy pine canopy ice storms, coastal nor'easters, and multi-day rural restoration", incentives: "Efficiency Maine battery storage & solar incentives + 30% federal credit" },
+    StateGridProfile { code: "MD", name: "Maryland", anchor_city: "Baltimore", anchor_county: "Baltimore City", lat: 39.2904, lon: -76.6122, utility_name: "BGE / Pepco / Potomac Edison / SMECO", avg_cents_kwh: 17.5, grid_operator: "PJM Interconnection", emergency_agency: "Maryland MDEM", hazards: "Chesapeake storms, winter ice, and high-wind corridor blackouts", incentives: "Maryland Residential Clean Energy Grant + 30% federal credit" },
+    StateGridProfile { code: "MA", name: "Massachusetts", anchor_city: "Boston", anchor_county: "Suffolk County", lat: 42.3601, lon: -71.0589, utility_name: "Eversource / National Grid / Unitil", avg_cents_kwh: 29.6, grid_operator: "ISO New England (ISO-NE)", emergency_agency: "MEMA", hazards: "Nor'easter blizzards, coastal flooding, and winter peak utility pricing", incentives: "Mass Save ConnectedSolutions battery payout + SMART solar + 30% federal credit" },
+    StateGridProfile { code: "MI", name: "Michigan", anchor_city: "Detroit", anchor_county: "Wayne County", lat: 42.3314, lon: -83.0458, utility_name: "DTE Energy / Consumers Energy", avg_cents_kwh: 19.3, grid_operator: "MISO", emergency_agency: "Michigan MSP-EMHSD", hazards: "Great Lakes ice storms, lake-effect heavy snow, and summer tree-line windstorms", incentives: "Property tax exemption for home solar/storage + 30% federal credit" },
+    StateGridProfile { code: "MN", name: "Minnesota", anchor_city: "Minneapolis", anchor_county: "Hennepin County", lat: 44.9778, lon: -93.2650, utility_name: "Xcel Energy / Minnesota Power / Co-ops", avg_cents_kwh: 15.8, grid_operator: "MISO", emergency_agency: "Minnesota HSEM", hazards: "Deep winter cold snaps, heavy snowstorms, and summer supercell lines", incentives: "Minnesota solar sales & property tax exemptions + Xcel battery credit + 30% federal credit" },
+    StateGridProfile { code: "MS", name: "Mississippi", anchor_city: "Jackson", anchor_county: "Hinds County", lat: 32.2988, lon: -90.1848, utility_name: "Entergy Mississippi / Mississippi Power / TVA", avg_cents_kwh: 13.8, grid_operator: "MISO South / SERC / TVA", emergency_agency: "MEMA", hazards: "Gulf hurricanes, tornado alleys, and rural storm restoration queues", incentives: "30% Federal Clean Energy Credit + USDA rural small-business grant eligibility" },
+    StateGridProfile { code: "MO", name: "Missouri", anchor_city: "Kansas City", anchor_county: "Jackson County", lat: 39.0997, lon: -94.5786, utility_name: "Ameren Missouri / Evergy", avg_cents_kwh: 13.9, grid_operator: "MISO / SPP", emergency_agency: "Missouri SEMA", hazards: "Ice storms, tornadoes, and river valley flooding outages", incentives: "Utility solar rebate programs + property tax exemption + 30% federal credit" },
+    StateGridProfile { code: "MT", name: "Montana", anchor_city: "Bozeman", anchor_county: "Gallatin County", lat: 45.6770, lon: -111.0429, utility_name: "NorthWestern Energy / Flathead Electric Co-op", avg_cents_kwh: 13.1, grid_operator: "WECC Northwest Power Pool", emergency_agency: "Montana DES", hazards: "Mountain blizzards, wildfire smoke/shutoffs, and multi-acre canyon dead zones", incentives: "Montana property tax exemption (10-yr) + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "NE", name: "Nebraska", anchor_city: "Omaha", anchor_county: "Douglas County", lat: 41.2565, lon: -95.9345, utility_name: "OPPD / NPPD / LES Public Power Districts", avg_cents_kwh: 12.1, grid_operator: "Southwest Power Pool (SPP)", emergency_agency: "NEMA", hazards: "Plains blizzards, tornado outbreaks, and extreme summer agricultural load peaks", incentives: "30% Federal Clean Energy Credit + USDA REAP rural business grants" },
+    StateGridProfile { code: "NV", name: "Nevada", anchor_city: "Las Vegas", anchor_county: "Clark County", lat: 36.1699, lon: -115.1398, utility_name: "NV Energy", avg_cents_kwh: 16.2, grid_operator: "WECC", emergency_agency: "Nevada DEM", hazards: "Desert summer heat peaks, high wind events, and mountain pass winter snow", incentives: "NV Energy storage incentives + abundant year-round solar + 30% federal credit" },
+    StateGridProfile { code: "NH", name: "New Hampshire", anchor_city: "Manchester", anchor_county: "Hillsborough County", lat: 42.9956, lon: -71.4548, utility_name: "Eversource / Liberty / Unitil / NH Co-op", avg_cents_kwh: 24.7, grid_operator: "ISO New England (ISO-NE)", emergency_agency: "NH HSEM", hazards: "Heavy forested winter ice, nor'easters, and winding mountain feeder faults", incentives: "NH Municipal local property tax exemption options + 30% federal credit" },
+    StateGridProfile { code: "NJ", name: "New Jersey", anchor_city: "Princeton", anchor_county: "Mercer County", lat: 40.3573, lon: -74.6672, utility_name: "PSE&G / JCP&L / Atlantic City Electric", avg_cents_kwh: 19.6, grid_operator: "PJM Interconnection", emergency_agency: "NJ OEM", hazards: "Coastal hurricanes, dense tree-canopy blackouts, and summer heat spikes", incentives: "NJ SuSI solar incentives + zero sales tax + property tax exemption + 30% federal credit" },
+    StateGridProfile { code: "NM", name: "New Mexico", anchor_city: "Santa Fe", anchor_county: "Santa Fe County", lat: 35.6870, lon: -105.9378, utility_name: "PNM / El Paso Electric / Xcel / Co-ops", avg_cents_kwh: 14.8, grid_operator: "WECC / SPP", emergency_agency: "NM DHSEM", hazards: "High-desert windstorms, monsoon outages, and long rural ranch distances", incentives: "New Mexico 10% state solar market tax credit + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "NY", name: "New York", anchor_city: "New York", anchor_county: "New York County", lat: 40.7128, lon: -74.0060, utility_name: "Con Edison / National Grid / NYSEG / PSEG LI", avg_cents_kwh: 24.4, grid_operator: "NYISO", emergency_agency: "NYS DHSES", hazards: "Nor'easters, lake-effect blizzards, coastal storms, and urban summer peak events", incentives: "NY-Sun + NY State 25% solar tax credit (up to cap) + 30% federal credit" },
+    StateGridProfile { code: "NC", name: "North Carolina", anchor_city: "Charlotte", anchor_county: "Mecklenburg County", lat: 35.2271, lon: -80.8431, utility_name: "Duke Energy Carolinas / Progress / EMC Co-ops", avg_cents_kwh: 14.4, grid_operator: "SERC / Duke Energy", emergency_agency: "NCEM", hazards: "Atlantic hurricanes, Appalachian ice/flooding, and forested rural feeder outages", incentives: "Duke Energy PowerPair battery rebate + 80% property tax exclusion + 30% federal credit" },
+    StateGridProfile { code: "ND", name: "North Dakota", anchor_city: "Fargo", anchor_county: "Cass County", lat: 46.8772, lon: -96.7898, utility_name: "Xcel / Otter Tail / Montana-Dakota Utilities", avg_cents_kwh: 11.8, grid_operator: "MISO / SPP", emergency_agency: "ND DES", hazards: "Severe winter blizzards, sub-zero freezing winds, and remote farmland isolation", incentives: "Property tax exemption + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "OH", name: "Ohio", anchor_city: "Columbus", anchor_county: "Franklin County", lat: 39.9612, lon: -82.9988, utility_name: "AEP Ohio / FirstEnergy / Duke / AES Ohio", avg_cents_kwh: 16.0, grid_operator: "PJM Interconnection", emergency_agency: "Ohio EMA", hazards: "Severe thunderstorms, derechos, winter ice, and high summer peak grid strain", incentives: "Qualified Energy Project property tax exemption + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "OK", name: "Oklahoma", anchor_city: "Oklahoma City", anchor_county: "Oklahoma County", lat: 35.4676, lon: -97.5164, utility_name: "OG&E / PSO / Oklahoma Electric Co-op", avg_cents_kwh: 13.1, grid_operator: "Southwest Power Pool (SPP)", emergency_agency: "Oklahoma OEM", hazards: "Tornado outbreaks, severe hail/winds, and winter ice line collapses", incentives: "30% Federal Clean Energy Credit + USDA rural ranch & business grants" },
+    StateGridProfile { code: "OR", name: "Oregon", anchor_city: "Portland", anchor_county: "Multnomah County", lat: 45.5152, lon: -122.6784, utility_name: "Portland General Electric (PGE) / Pacific Power", avg_cents_kwh: 15.0, grid_operator: "WECC Northwest Power Pool", emergency_agency: "Oregon OEM", hazards: "Wildfire PSPS events, winter ice storms, and Cascadia seismic preparedness", incentives: "Oregon Solar + Storage Rebate Program + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "PA", name: "Pennsylvania", anchor_city: "Philadelphia", anchor_county: "Philadelphia County", lat: 39.9526, lon: -75.1652, utility_name: "PECO / PPL Electric / Duquesne Light / FirstEnergy", avg_cents_kwh: 18.2, grid_operator: "PJM Interconnection", emergency_agency: "PEMA", hazards: "Winter ice storms, Appalachian wind/rain events, and rural restoration delays", incentives: "Pennsylvania AEC solar credits + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "RI", name: "Rhode Island", anchor_city: "Providence", anchor_county: "Providence County", lat: 41.8240, lon: -71.4128, utility_name: "Rhode Island Energy", avg_cents_kwh: 28.4, grid_operator: "ISO New England (ISO-NE)", emergency_agency: "RIEMA", hazards: "Coastal hurricanes, nor'easter snow/ice, and salt-air feeder trips", incentives: "RI ConnectedSolutions battery payout + REG/REF solar grants + 30% federal credit" },
+    StateGridProfile { code: "SC", name: "South Carolina", anchor_city: "Charleston", anchor_county: "Charleston County", lat: 32.7765, lon: -79.9311, utility_name: "Dominion Energy SC / Duke / Santee Cooper", avg_cents_kwh: 14.8, grid_operator: "SERC", emergency_agency: "SCEMD", hazards: "Coastal hurricanes, tidal storm surges, and summer lightning corridors", incentives: "SC 25% State Solar Tax Credit (up to cap) stacked with 30% federal credit" },
+    StateGridProfile { code: "SD", name: "South Dakota", anchor_city: "Sioux Falls", anchor_county: "Minnehaha County", lat: 43.5460, lon: -96.7313, utility_name: "Xcel Energy / Black Hills Energy / Rural Co-ops", avg_cents_kwh: 13.0, grid_operator: "SPP / MISO", emergency_agency: "SD OEM", hazards: "Plains blizzards, prairie winds, and widespread rural feeder distances", incentives: "SD renewable property tax assessment exemption + 30% federal credit" },
+    StateGridProfile { code: "TN", name: "Tennessee", anchor_city: "College Grove", anchor_county: "Williamson County", lat: 35.7832, lon: -86.7495, utility_name: "Middle Tennessee Electric (MTE) / NES (TVA)", avg_cents_kwh: 13.6, grid_operator: "TVA (Tennessee Valley Authority) / SERC", emergency_agency: "TEMA (Tennessee EMA)", hazards: "Severe thunderstorm derechos, tornado tracks, and wet-snow/ice tree falls", incentives: "Zero property tax assessment growth (Green Energy) + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "TX", name: "Texas", anchor_city: "Austin", anchor_county: "Travis County", lat: 30.2672, lon: -97.7431, utility_name: "Austin Energy / Oncor / CenterPoint / CPS / Co-ops", avg_cents_kwh: 15.4, grid_operator: "ERCOT (Texas Interconnection)", emergency_agency: "TDEM (Texas Division of Emergency Management)", hazards: "Summer peak grid alerts, winter freeze events, hailstorms, and Gulf hurricanes", incentives: "Texas 100% solar/storage property tax exemption + utility rebates + 30% federal credit" },
+    StateGridProfile { code: "UT", name: "Utah", anchor_city: "Salt Lake City", anchor_county: "Salt Lake County", lat: 40.7608, lon: -111.8910, utility_name: "Rocky Mountain Power / Municipal Power Systems", avg_cents_kwh: 12.2, grid_operator: "WECC", emergency_agency: "Utah DEM", hazards: "Canyon windstorms, winter snow loading, and earthquake preparedness", incentives: "Wattsmart battery credits + strong high-altitude solar yield + 30% federal credit" },
+    StateGridProfile { code: "VT", name: "Vermont", anchor_city: "Burlington", anchor_county: "Chittenden County", lat: 44.4759, lon: -73.2121, utility_name: "Green Mountain Power (GMP) / VEC", avg_cents_kwh: 22.1, grid_operator: "ISO New England (ISO-NE)", emergency_agency: "Vermont Emergency Management (VEM)", hazards: "Deep freezes, ice storms, and mountain valley flooding outages", incentives: "Green Mountain Power battery lease/rebate programs + 30% federal credit" },
+    StateGridProfile { code: "VA", name: "Virginia", anchor_city: "Richmond", anchor_county: "Richmond City", lat: 37.5407, lon: -77.4360, utility_name: "Dominion Energy / Appalachian Power / NOVEC", avg_cents_kwh: 14.9, grid_operator: "PJM Interconnection", emergency_agency: "VDEM", hazards: "Coastal tropical storms, Blue Ridge wind/ice, and summer derechos", incentives: "Virginia SRECs + local solar property tax exemptions + 30% federal credit" },
+    StateGridProfile { code: "WA", name: "Washington", anchor_city: "Seattle", anchor_county: "King County", lat: 47.6062, lon: -122.3321, utility_name: "Seattle City Light / Puget Sound Energy / PUDs", avg_cents_kwh: 12.1, grid_operator: "WECC / Bonneville Power Administration (BPA)", emergency_agency: "WA EMD", hazards: "Pacific bomb cyclones, heavy evergreen tree-fall, and Cascadia seismic readiness", incentives: "WA solar/storage sales tax exemption + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "WV", name: "West Virginia", anchor_city: "Charleston", anchor_county: "Kanawha County", lat: 38.3498, lon: -81.6326, utility_name: "Appalachian Power / Mon Power (FirstEnergy)", avg_cents_kwh: 14.6, grid_operator: "PJM Interconnection", emergency_agency: "WV EMD", hazards: "Steep valley flooding, winter snow/ice, and ridge-shadowed cell gaps", incentives: "30% Federal Clean Energy Credit + rural resilience backup applicability" },
+    StateGridProfile { code: "WI", name: "Wisconsin", anchor_city: "Madison", anchor_county: "Dane County", lat: 43.0731, lon: -89.4012, utility_name: "WE Energies / Alliant / MG&E / WPS", avg_cents_kwh: 17.6, grid_operator: "MISO", emergency_agency: "Wisconsin WEM", hazards: "Winter ice & blizzards, summer severe storms, and Northwoods cabin isolation", incentives: "Focus on Energy rebates + solar property & sales tax exemptions + 30% federal credit" },
+    StateGridProfile { code: "WY", name: "Wyoming", anchor_city: "Jackson", anchor_county: "Teton County", lat: 43.4799, lon: -110.7624, utility_name: "Rocky Mountain Power / Lower Valley Energy", avg_cents_kwh: 12.4, grid_operator: "WECC", emergency_agency: "Wyoming WOHS", hazards: "Extreme 70+ mph winter blizzards, sub-zero nights, and wide open ranch dead zones", incentives: "Cold-rated all-weather storage design + 30% Federal Clean Energy Credit" },
+    StateGridProfile { code: "PR", name: "Puerto Rico", anchor_city: "San Juan", anchor_county: "San Juan", lat: 18.4655, lon: -66.1057, utility_name: "LUMA Energy / PREPA", avg_cents_kwh: 28.5, grid_operator: "Puerto Rico Island Grid", emergency_agency: "NMEAD (Puerto Rico EM)", hazards: "Tropical hurricanes, high coastal humidity, and frequent island grid brownouts", incentives: "100% solar equipment sales/property tax exemption + strong year-round sun" },
+];
+
+fn lookup_state_profile(code: &str) -> &'static StateGridProfile {
+    let uc = code.trim().to_ascii_uppercase();
+    STATE_PROFILES
+        .iter()
+        .find(|p| p.code == uc)
+        .unwrap_or(&STATE_PROFILES[42]) // TN fallback
+}
+
+/// Deterministic offline fallback mapping any 5-digit US ZIP code prefix (`005`..`999`) to its state code.
+fn us_zip_to_state_code(zip5: &str) -> Option<&'static str> {
+    let n: u32 = zip5.get(0..3)?.parse().ok()?;
+    let st = match n {
+        5 | 90..=99 => "NY",
+        6..=9 => "PR",
+        10..=27 => "MA",
+        28..=29 => "RI",
+        30..=38 => "NH",
+        39..=49 => "ME",
+        50..=59 => "VT",
+        60..=69 => "CT",
+        70..=89 => "NJ",
+        100..=149 => "NY",
+        150..=196 => "PA",
+        197..=199 => "DE",
+        200 | 202..=205 => "DC",
+        201 => "VA",
+        206..=219 => "MD",
+        220..=246 => "VA",
+        247..=268 => "WV",
+        270..=289 => "NC",
+        290..=299 => "SC",
+        300..=319 | 398..=399 => "GA",
+        320..=349 => "FL",
+        350..=369 => "AL",
+        370..=385 => "TN",
+        386..=397 => "MS",
+        400..=427 => "KY",
+        430..=459 => "OH",
+        460..=479 => "IN",
+        480..=499 => "MI",
+        500..=528 => "IA",
+        530..=549 => "WI",
+        550..=567 => "MN",
+        570..=577 => "SD",
+        580..=588 => "ND",
+        590..=599 => "MT",
+        600..=629 => "IL",
+        630..=658 => "MO",
+        660..=679 => "KS",
+        680..=693 => "NE",
+        700..=714 => "LA",
+        716..=729 => "AR",
+        730..=749 => "OK",
+        750..=799 | 885 => "TX",
+        800..=816 => "CO",
+        820..=831 => "WY",
+        832..=838 => "ID",
+        840..=847 => "UT",
+        850..=865 => "AZ",
+        870..=884 => "NM",
+        889..=898 => "NV",
+        900..=961 => "CA",
+        967..=968 => "HI",
+        970..=979 => "OR",
+        980..=994 => "WA",
+        995..=999 => "AK",
+        _ => return None,
+    };
+    Some(st)
+}
+
+fn curl_get_json(url: &str, max_secs: u32) -> Option<Value> {
+    let out = Command::new("curl")
+        .args([
+            "-sS",
+            "-L",
+            "--max-time",
+            &max_secs.to_string(),
+            "-A",
+            "ThermoEdgeQuote/1.0 (+https://thermoedge.ai; contact@thermoedge.ai)",
+            url,
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    serde_json::from_slice::<Value>(&out.stdout).ok()
+}
+
+fn cache_get(key: &str) -> Option<ResolvedLocation> {
+    geocode_cache().lock().ok()?.get(key).cloned()
+}
+
+fn cache_put(key: String, loc: ResolvedLocation) {
+    if let Ok(mut g) = geocode_cache().lock() {
+        if g.len() >= MAX_CACHE_ENTRIES {
+            g.clear();
+        }
+        g.insert(key, loc);
+    }
+}
+
+fn is_us_zip(q: &str) -> Option<String> {
+    let t = q.trim();
+    if t.len() == 5 && t.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(t.to_string());
+    }
+    if t.len() == 10 && t.as_bytes()[5] == b'-' {
+        let a = &t[..5];
+        let b = &t[6..];
+        if a.bytes().all(|c| c.is_ascii_digit()) && b.bytes().all(|c| c.is_ascii_digit()) {
+            return Some(a.to_string());
+        }
+    }
+    None
+}
+
+fn lookup_flagship(q: &str) -> Option<ResolvedLocation> {
+    let ql = q.trim().to_ascii_lowercase();
+    let zip_cand = is_us_zip(q);
+    let looks_like_street = zip_cand.is_none()
+        && ql.chars().any(|c| c.is_ascii_digit())
+        && ql.split_whitespace().count() >= 2;
+    if looks_like_street {
+        return None;
+    }
+    for a in FLAGSHIP_ANCHORS {
+        if zip_cand.as_deref() == Some(a.zip) || ql.contains(&a.town.to_ascii_lowercase()) && (ql.contains(&a.state.to_ascii_lowercase()) || ql == a.town.to_ascii_lowercase()) {
+            return Some(ResolvedLocation {
+                query: q.trim().to_string(),
+                formatted_location: format!("{}, {} {}", a.town, a.state, a.zip),
+                municipality: a.town.to_string(),
+                county: a.county.to_string(),
+                state_code: a.state.to_string(),
+                state_name: a.state_name.to_string(),
+                postal_code: a.zip.to_string(),
+                country_code: "us".to_string(),
+                country_name: "United States".to_string(),
+                lat: a.lat,
+                lon: a.lon,
+                source: "thermoedge-gazetteer".to_string(),
+                recommended_zoom: 13,
+            });
+        }
+    }
+    None
+}
+
+pub fn resolve_location_blocking(query_opt: Option<&str>, lat_opt: Option<f64>, lon_opt: Option<f64>) -> ResolvedLocation {
+    if let (Some(lat), Some(lon)) = (lat_opt, lon_opt) {
+        if lat.is_finite() && lon.is_finite() && (-85.0..=85.0).contains(&lat) && (-180.0..=180.0).contains(&lon) {
+            let ck = format!("rev:{:.2},{:.2}", lat, lon);
+            if let Some(hit) = cache_get(&ck) {
+                return hit;
+            }
+            let url = format!("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&lat={lat:.6}&lon={lon:.6}");
+            if let Some(v) = curl_get_json(&url, 3) {
+                if let Some(loc) = parse_nominatim_place(&format!("{lat:.4}, {lon:.4}"), &v, Some((lat, lon))) {
+                    cache_put(ck, loc.clone());
+                    return loc;
+                }
+            }
+            // Nearest state anchor fallback
+            let nearest = STATE_PROFILES
+                .iter()
+                .min_by(|a, b| {
+                    let da = (a.lat - lat).powi(2) + (a.lon - lon).powi(2);
+                    let db = (b.lat - lat).powi(2) + (b.lon - lon).powi(2);
+                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .unwrap_or(&STATE_PROFILES[42]);
+            let fallback = ResolvedLocation {
+                query: format!("{lat:.4}, {lon:.4}"),
+                formatted_location: format!("Near {}, {}", nearest.anchor_city, nearest.code),
+                municipality: nearest.anchor_city.to_string(),
+                county: nearest.anchor_county.to_string(),
+                state_code: nearest.code.to_string(),
+                state_name: nearest.name.to_string(),
+                postal_code: String::new(),
+                country_code: "us".to_string(),
+                country_name: "United States".to_string(),
+                lat,
+                lon,
+                source: "coordinate-pin".to_string(),
+                recommended_zoom: 13,
+            };
+            cache_put(ck, fallback.clone());
+            return fallback;
+        }
+    }
+
+    let raw_q = query_opt.unwrap_or("37046").trim();
+    let q = if raw_q.is_empty() { "37046" } else { raw_q };
+    let ck = format!("q:{}", q.to_ascii_lowercase());
+    if let Some(hit) = cache_get(&ck) {
+        return hit;
+    }
+
+    if let Some(hit) = lookup_flagship(q) {
+        cache_put(ck, hit.clone());
+        return hit;
+    }
+
+    // Check US 5-digit ZIP
+    if let Some(zip5) = is_us_zip(q) {
+        // 1) Try Zippopotam USPS exact match
+        let z_url = format!("https://api.zippopotam.us/us/{zip5}");
+        let mut mun = String::new();
+        let mut st_code = String::new();
+        let mut st_name = String::new();
+        let mut lat_v: Option<f64> = None;
+        let mut lon_v: Option<f64> = None;
+        let mut source = "usps-zip".to_string();
+
+        if let Some(v) = curl_get_json(&z_url, 3) {
+            if let Some(place) = v.get("places").and_then(Value::as_array).and_then(|a| a.first()) {
+                mun = sanitize_place_text(place.get("place name").and_then(Value::as_str).unwrap_or(""));
+                st_code = sanitize_place_text(place.get("state abbreviation").and_then(Value::as_str).unwrap_or(""));
+                st_name = sanitize_place_text(place.get("state").and_then(Value::as_str).unwrap_or(""));
+                lat_v = place.get("latitude").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok());
+                lon_v = place.get("longitude").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok());
+            }
+        }
+
+        // Enrich county (or recover full coords) via US-scoped Nominatim
+        let mut county = String::new();
+        let nom_zip_url = format!(
+            "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&postalcode={zip5}&countrycodes=us"
+        );
+        if let Some(arr) = curl_get_json(&nom_zip_url, 3).and_then(|v| v.as_array().cloned()) {
+            if let Some(first) = arr.first() {
+                let addr = first.get("address");
+                if let Some(c) = addr.and_then(|a| a.get("county")).and_then(Value::as_str) {
+                    county = sanitize_place_text(c);
+                }
+                if mun.is_empty() {
+                    mun = sanitize_place_text(
+                        addr.and_then(|a| {
+                            a.get("city")
+                                .or_else(|| a.get("town"))
+                                .or_else(|| a.get("village"))
+                                .or_else(|| a.get("hamlet"))
+                                .or_else(|| a.get("municipality"))
+                        })
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                    );
+                }
+                if lat_v.is_none() {
+                    lat_v = first.get("lat").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok());
+                    lon_v = first.get("lon").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok());
+                    source = "nominatim-us-zip".to_string();
+                }
+            }
+        }
+
+        if let (Some(lat), Some(lon)) = (lat_v, lon_v) {
+            if st_code.is_empty() {
+                st_code = us_zip_to_state_code(&zip5).unwrap_or("TN").to_string();
+            }
+            let prof = lookup_state_profile(&st_code);
+            let mun_final = if mun.is_empty() { prof.anchor_city.to_string() } else { mun };
+            let st_name_final = if st_name.is_empty() { prof.name.to_string() } else { st_name };
+            let county_final = if county.is_empty() { prof.anchor_county.to_string() } else { county };
+            let res = ResolvedLocation {
+                query: q.to_string(),
+                formatted_location: format!("{mun_final}, {} {zip5}", prof.code),
+                municipality: mun_final,
+                county: county_final,
+                state_code: prof.code.to_string(),
+                state_name: st_name_final,
+                postal_code: zip5,
+                country_code: "us".to_string(),
+                country_name: "United States".to_string(),
+                lat,
+                lon,
+                source,
+                recommended_zoom: 13,
+            };
+            cache_put(ck, res.clone());
+            return res;
+        }
+
+        // Offline US 3-digit ZIP fallback
+        if let Some(st) = us_zip_to_state_code(&zip5) {
+            let prof = lookup_state_profile(st);
+            let res = ResolvedLocation {
+                query: q.to_string(),
+                formatted_location: format!("{}, {} {zip5}", prof.anchor_city, prof.code),
+                municipality: prof.anchor_city.to_string(),
+                county: prof.anchor_county.to_string(),
+                state_code: prof.code.to_string(),
+                state_name: prof.name.to_string(),
+                postal_code: zip5,
+                country_code: "us".to_string(),
+                country_name: "United States".to_string(),
+                lat: prof.lat,
+                lon: prof.lon,
+                source: "zip-prefix-fallback".to_string(),
+                recommended_zoom: 12,
+            };
+            cache_put(ck, res.clone());
+            return res;
+        }
+    }
+
+    // Street address / city query: US Census first, then Nominatim global search
+    let enc = percent_encode(q);
+    let census_url = format!(
+        "https://geocoding.geo.census.gov/geocoder/geographies/onelineaddress?address={enc}&benchmark=Public_AR_Current&vintage=Current_Current&format=json"
+    );
+    if let Some(cv) = curl_get_json(&census_url, 4) {
+        if let Some(m) = cv
+            .pointer("/result/addressMatches/0")
+        {
+            let x = m.pointer("/coordinates/x").and_then(Value::as_f64);
+            let y = m.pointer("/coordinates/y").and_then(Value::as_f64);
+            if let (Some(lon), Some(lat)) = (x, y) {
+                let st_code = m.pointer("/addressComponents/state").and_then(Value::as_str).unwrap_or("TN");
+                let city = sanitize_place_text(
+                    m.pointer("/addressComponents/city")
+                        .and_then(Value::as_str)
+                        .or_else(|| m.pointer("/geographies/Incorporated Places/0/NAME").and_then(Value::as_str))
+                        .unwrap_or("Local Community"),
+                );
+                let zip = sanitize_place_text(m.pointer("/addressComponents/zip").and_then(Value::as_str).unwrap_or(""));
+                let county = sanitize_place_text(
+                    m.pointer("/geographies/Counties/0/NAME")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Local County"),
+                );
+                let prof = lookup_state_profile(st_code);
+                let formatted = if zip.is_empty() {
+                    format!("{city}, {}", prof.code)
+                } else {
+                    format!("{city}, {} {zip}", prof.code)
+                };
+                let res = ResolvedLocation {
+                    query: q.to_string(),
+                    formatted_location: formatted,
+                    municipality: city,
+                    county,
+                    state_code: prof.code.to_string(),
+                    state_name: prof.name.to_string(),
+                    postal_code: zip,
+                    country_code: "us".to_string(),
+                    country_name: "United States".to_string(),
+                    lat,
+                    lon,
+                    source: "us-census".to_string(),
+                    recommended_zoom: 15,
+                };
+                cache_put(ck, res.clone());
+                return res;
+            }
+        }
+    }
+
+    let nom_url = format!("https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&q={enc}");
+    if let Some(arr) = curl_get_json(&nom_url, 4).and_then(|v| v.as_array().cloned()) {
+        if let Some(first) = arr.first() {
+            if let Some(res) = parse_nominatim_place(q, first, None) {
+                cache_put(ck, res.clone());
+                return res;
+            }
+        }
+    }
+
+    // Final built-in state name / code match or flagship College Grove TN fallback
+    let ql = q.to_ascii_lowercase();
+    let matched_prof = STATE_PROFILES
+        .iter()
+        .find(|p| {
+            ql == p.code.to_ascii_lowercase()
+                || ql.contains(&p.name.to_ascii_lowercase())
+                || ql.contains(&p.anchor_city.to_ascii_lowercase())
+        })
+        .unwrap_or(&STATE_PROFILES[42]);
+    let res = ResolvedLocation {
+        query: q.to_string(),
+        formatted_location: format!("{}, {}", matched_prof.anchor_city, matched_prof.code),
+        municipality: matched_prof.anchor_city.to_string(),
+        county: matched_prof.anchor_county.to_string(),
+        state_code: matched_prof.code.to_string(),
+        state_name: matched_prof.name.to_string(),
+        postal_code: String::new(),
+        country_code: "us".to_string(),
+        country_name: "United States".to_string(),
+        lat: matched_prof.lat,
+        lon: matched_prof.lon,
+        source: "state-anchor-fallback".to_string(),
+        recommended_zoom: 13,
+    };
+    cache_put(ck, res.clone());
+    res
+}
+
+fn parse_nominatim_place(query: &str, v: &Value, coord_override: Option<(f64, f64)>) -> Option<ResolvedLocation> {
+    let lat = coord_override
+        .map(|c| c.0)
+        .or_else(|| v.get("lat").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok()))
+        .or_else(|| v.get("lat").and_then(Value::as_f64))?;
+    let lon = coord_override
+        .map(|c| c.1)
+        .or_else(|| v.get("lon").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok()))
+        .or_else(|| v.get("lon").and_then(Value::as_f64))?;
+
+    let addr = v.get("address");
+    let cc = sanitize_place_text(
+        addr.and_then(|a| a.get("country_code")).and_then(Value::as_str).unwrap_or("us"),
+    )
+    .to_ascii_lowercase();
+    let country_name = sanitize_place_text(
+        addr.and_then(|a| a.get("country")).and_then(Value::as_str).unwrap_or("United States"),
+    );
+    let mun_raw = addr
+        .and_then(|a| {
+            a.get("city")
+                .or_else(|| a.get("town"))
+                .or_else(|| a.get("village"))
+                .or_else(|| a.get("municipality"))
+                .or_else(|| a.get("hamlet"))
+                .or_else(|| a.get("suburb"))
+                .or_else(|| a.get("county"))
+        })
+        .and_then(Value::as_str)
+        .or_else(|| v.get("name").and_then(Value::as_str))
+        .unwrap_or("Local Community");
+    let mun = sanitize_place_text(mun_raw);
+    let county = sanitize_place_text(
+        addr.and_then(|a| a.get("county"))
+            .and_then(Value::as_str)
+            .unwrap_or("Local Jurisdiction"),
+    );
+    let state_name = sanitize_place_text(
+        addr.and_then(|a| a.get("state"))
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+    );
+    let iso_lvl4 = addr
+        .and_then(|a| a.get("ISO3166-2-lvl4"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let mut state_code = iso_lvl4
+        .split('-')
+        .nth(1)
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    if state_code.is_empty() && !state_name.is_empty() {
+        if let Some(p) = STATE_PROFILES.iter().find(|p| p.name.eq_ignore_ascii_case(&state_name)) {
+            state_code = p.code.to_string();
+        }
+    }
+    let postcode = sanitize_place_text(
+        addr.and_then(|a| a.get("postcode")).and_then(Value::as_str).unwrap_or(""),
+    );
+    let formatted_location = if cc == "us" && !state_code.is_empty() {
+        if postcode.is_empty() {
+            format!("{mun}, {state_code}")
+        } else {
+            format!("{mun}, {state_code} {postcode}")
+        }
+    } else if !state_name.is_empty() {
+        format!("{mun}, {state_name}, {country_name}")
+    } else {
+        format!("{mun}, {country_name}")
+    };
+
+    Some(ResolvedLocation {
+        query: query.to_string(),
+        formatted_location,
+        municipality: mun,
+        county,
+        state_code,
+        state_name,
+        postal_code: postcode,
+        country_code: cc,
+        country_name,
+        lat,
+        lon,
+        source: "nominatim".to_string(),
+        recommended_zoom: 14,
+    })
+}
+
+fn refine_utility_name(prof: &StateGridProfile, zip3_opt: Option<u32>) -> String {
+    match (prof.code, zip3_opt) {
+        ("CA", Some(919..=921)) => "San Diego Gas & Electric (SDG&E)".into(),
+        ("CA", Some(930..=935 | 900..=928)) => "Southern California Edison (SCE)".into(),
+        ("CA", Some(936..=961)) => "Pacific Gas and Electric (PG&E)".into(),
+        ("TN", Some(370..=372)) => "Middle Tennessee Electric (MTE) & NES (TVA)".into(),
+        ("TN", Some(373..=374)) => "EPB Chattanooga / TVA Local Power".into(),
+        ("TN", Some(376..=379)) => "Knoxville Utilities Board (KUB / TVA)".into(),
+        ("TN", Some(380..=381)) => "Memphis Light, Gas and Water (MLGW / TVA)".into(),
+        ("TX", Some(786..=787)) => "Austin Energy & Pedernales Electric Co-op".into(),
+        ("TX", Some(750..=762)) => "Oncor Electric Delivery & Texas REPs".into(),
+        ("TX", Some(770..=775)) => "CenterPoint Energy & Texas REPs".into(),
+        ("TX", Some(780..=782)) => "CPS Energy (San Antonio)".into(),
+        ("FL", Some(320..=326 | 330..=334 | 339 | 341..=342 | 344 | 349)) => "Florida Power & Light (FPL)".into(),
+        ("FL", Some(327..=329 | 335..=338 | 346..=347)) => "Duke Energy Florida & Tampa Electric (TECO)".into(),
+        ("NY", Some(100..=104 | 110..=114)) => "Con Edison New York".into(),
+        ("NY", Some(115..=119)) => "PSEG Long Island / LIPA".into(),
+        ("NY", Some(120..=149)) => "National Grid / NYSEG".into(),
+        _ => prof.utility_name.to_string(),
+    }
+}
+
+fn build_local_nuances(loc: &ResolvedLocation, area_acres: f64, preset: &str) -> Value {
+    let winter_sun_hours = ((5.4 - (loc.lat.abs() - 25.0).max(0.0) * 0.085).clamp(1.8, 5.8) * 10.0).round() / 10.0;
+    let is_us = loc.country_code.eq_ignore_ascii_case("us") || loc.country_code.eq_ignore_ascii_case("pr");
+
+    let mount_guidance = match preset {
+        "resort_club" => "Clamp onto existing pathway lamp poles, cart-barn eaves, and starter sheds in 4 minutes each with zero fairway trenching.",
+        "acreage_ranch" => "Mount on barn rooflines, wooden fence posts, or ridge utility poles so barns, gates, and trails stay connected.",
+        "business_lot" => "Twist into exterior parking lot light fixtures and place one desk phone box indoors with zero IT rack rewiring.",
+        "town_neighborhood" => "Anchor hubs on civic light poles, firehall roofs, and neighborhood mailboxes for street-wide outage resilience.",
+        _ => "Bolt onto roof eaves, porch posts, or yard fence posts outdoors, paired with peel-and-stick indoor switches.",
+    };
+
+    if is_us {
+        let prof = lookup_state_profile(if loc.state_code.is_empty() { "TN" } else { &loc.state_code });
+        let zip3: Option<u32> = loc.postal_code.get(0..3).and_then(|s| s.parse().ok());
+        let utility_provider = refine_utility_name(prof, zip3);
+        let scope_phrase = if area_acres <= 3.0 {
+            "single home or small lot"
+        } else if area_acres <= 50.0 {
+            "small acreage, barn, or hospitality lot"
+        } else {
+            "multi-acre campus, ranch, or civic zone"
+        };
+
+        json!({
+            "avg_utility_cents_kwh": prof.avg_cents_kwh,
+            "winter_sun_hours": winter_sun_hours,
+            "us_credit_eligible": true,
+            "municipality": {
+                "title": format!("{} · {}", loc.municipality, loc.county),
+                "permitting_note": format!("Low-voltage solar hubs and peel-and-stick switches install cleanly across your {scope_phrase} in {} without digging sidewalks or cutting drywall. Only main-panel battery tie-ins use a routine local electrical check.", loc.municipality),
+                "local_dispatch_note": format!("Keeps local 911 and Text-to-911 reachable from property phones and bridges {} / {} neighborhood alerts when local cellular sites lose power.", loc.municipality, loc.county),
+                "recommended_mount": mount_guidance,
+            },
+            "utility": {
+                "provider_name": utility_provider,
+                "avg_rate_cents_kwh": prof.avg_cents_kwh,
+                "winter_sun_hours": winter_sun_hours,
+                "rate_and_solar_note": format!("Average electricity costs around {:.1} cents/kWh locally with ~{:.1} winter sun hours/day used to size dark-sky battery reserve.", prof.avg_cents_kwh, winter_sun_hours),
+                "outage_profile": format!("Built for {} outage risks without noisy fuel generators.", prof.hazards.to_ascii_lowercase()),
+            },
+            "state_region": {
+                "state_label": format!("{} ({})", prof.name, prof.code),
+                "grid_operator": prof.grid_operator,
+                "emergency_agency": prof.emergency_agency,
+                "regional_hazards": prof.hazards,
+                "state_incentives": prof.incentives,
+            },
+            "national": {
+                "country_label": "United States",
+                "emergency_backbone": "Continuously monitors NOAA Weather Radio (162.400-162.550 MHz) local warning broadcasts and preserves FEMA wireless emergency alert reach across your property.",
+                "federal_incentives": "Solar hubs and qualifying whole-home battery kits are structured around the 30% Federal Clean Energy Credit, plus USDA rural small-business grant eligibility in non-metro ZIPs.",
+                "spectrum_posture": "Zero monthly carrier contracts and zero FCC radio license applications required — works out of the box on consumer-safe bands.",
+            }
+        })
+    } else {
+        json!({
+            "avg_utility_cents_kwh": 26.0,
+            "winter_sun_hours": winter_sun_hours,
+            "us_credit_eligible": false,
+            "municipality": {
+                "title": format!("{} · {}", loc.municipality, loc.country_name),
+                "permitting_note": format!("Wire-free clamp-on solar hubs mount on fences, eaves, and poles across {} with zero street trenching or structural cabling.", loc.municipality),
+                "local_dispatch_note": format!("Maintains private on-site phone & emergency coordination across {} when municipal cellular or fiber backhaul goes down.", loc.municipality),
+                "recommended_mount": mount_guidance,
+            },
+            "utility": {
+                "provider_name": format!("Regional Grid ({})", loc.country_name),
+                "avg_rate_cents_kwh": 26.0,
+                "winter_sun_hours": winter_sun_hours,
+                "rate_and_solar_note": format!("Sized using {:.1} winter sun hours/day at latitude {:.1} deg for multi-day storm backup.", winter_sun_hours, loc.lat),
+                "outage_profile": "Balances local solar generation and battery reserve to buffer grid fluctuations and weather blackouts.",
+            },
+            "state_region": {
+                "state_label": if loc.state_name.is_empty() { loc.country_name.clone() } else { loc.state_name.clone() },
+                "grid_operator": format!("{} National Transmission Grid", loc.country_name),
+                "emergency_agency": format!("{} Civil Protection & Emergency Management", loc.country_name),
+                "regional_hazards": "Regional severe storms, wind feeder drops, and grid interruption continuity",
+                "state_incentives": format!("Check {} national/municipal clean-backup rebates and VAT solar exemptions.", loc.country_name),
+            },
+            "national": {
+                "country_label": loc.country_name,
+                "emergency_backbone": "Delivers automatic storm alerts, local emergency calling handoff, and multi-day weather-sealed operation without cell tower dependency.",
+                "federal_incentives": "Zero mandatory cloud subscriptions required; international shipments follow destination country power-plug and voltage standards.",
+                "spectrum_posture": "Configured automatically for region-compliant license-free wireless bands.",
+            }
+        })
+    }
+}
+
+pub fn compute_quote_estimate_blocking(req: &QuoteEstimateReq) -> Value {
+    let area_acres = req.area_acres.unwrap_or(25.0).clamp(0.25, 2500.0);
+    let preset = match req.preset.as_deref().unwrap_or("home_yard").trim().to_ascii_lowercase().as_str() {
+        "acreage_ranch" | "ranch" | "farm" => "acreage_ranch",
+        "resort_club" | "resort" | "golf" | "hotel" => "resort_club",
+        "business_lot" | "business" | "shop" => "business_lot",
+        "town_neighborhood" | "town" | "civic" | "neighborhood" => "town_neighborhood",
+        _ => "home_yard",
+    };
+    let terrain = match req.terrain.as_deref().unwrap_or("mixed").trim().to_ascii_lowercase().as_str() {
+        "open" | "flat" | "clear" => "open",
+        "heavy" | "woods" | "forest" | "hills" => "heavy",
+        _ => "mixed",
+    };
+
+    let loc = resolve_location_blocking(req.query.as_deref(), req.lat, req.lon);
+    let nuances = build_local_nuances(&loc, area_acres, preset);
+    let avg_cents_kwh = nuances["avg_utility_cents_kwh"].as_f64().unwrap_or(15.0);
+    let is_us = nuances["us_credit_eligible"].as_bool().unwrap_or(true);
+
+    let area_sqm = area_acres * 4046.856;
+    let radius_m = (area_sqm / PI).sqrt();
+    let radius_ft = (radius_m * 3.28084).round() as u32;
+    let radius_miles = (radius_m / 1609.344 * 100.0).round() / 100.0;
+    let ext_voice_miles = ((radius_miles * 1.65).max(0.75) * 100.0).round() / 100.0;
+
+    let r_hub_m: f64 = match terrain {
+        "open" => 240.0,
+        "heavy" => 125.0,
+        _ => 175.0,
+    };
+    let hub_count: u32 = if area_acres <= 1.5 && terrain != "heavy" {
+        2
+    } else {
+        ((area_sqm / (PI * r_hub_m * r_hub_m * 0.78)).ceil() as u32).clamp(2, 120)
+    };
+    let hub_min = ((hub_count as f64 * 0.85).floor() as u32).max(1);
+    let hub_max = ((hub_count as f64 * 1.20).ceil() as u32).max(hub_count + 1);
+
+    // Centroid + radial node positions
+    let mut hub_nodes: Vec<QuoteHubNode> = Vec::new();
+    hub_nodes.push(QuoteHubNode {
+        id: "hub_1".into(),
+        label: "Hub 1 · Center Hub".into(),
+        role: "Main property solar Wi-Fi & emergency voice hub".into(),
+        ring: 0,
+        lat: loc.lat,
+        lon: loc.lon,
+    });
+    let meters_per_deg_lat = 111_320.0_f64;
+    let meters_per_deg_lon = 111_320.0_f64 * loc.lat.to_radians().cos().abs().max(0.2);
+    let visual_extra = (hub_count - 1).min(23);
+    let ring1_count = visual_extra.min(6);
+    let ring2_count = visual_extra.saturating_sub(6);
+
+    for i in 0..ring1_count {
+        let angle = (2.0 * PI * (i as f64)) / (ring1_count as f64) + 0.32;
+        let r_m = (radius_m * 0.60).max(38.0);
+        let dy = r_m * angle.sin();
+        let dx = r_m * angle.cos();
+        let n = i + 2;
+        hub_nodes.push(QuoteHubNode {
+            id: format!("hub_{n}"),
+            label: format!("Hub {n} · Inner Ring"),
+            role: "Solar Wi-Fi & emergency alert relay".into(),
+            ring: 1,
+            lat: loc.lat + dy / meters_per_deg_lat,
+            lon: loc.lon + dx / meters_per_deg_lon,
+        });
+    }
+    for i in 0..ring2_count {
+        let angle = (2.0 * PI * (i as f64)) / (ring2_count as f64) + 0.14;
+        let r_m = (radius_m * 0.88).max(70.0);
+        let dy = r_m * angle.sin();
+        let dx = r_m * angle.cos();
+        let n = ring1_count + i + 2;
+        hub_nodes.push(QuoteHubNode {
+            id: format!("hub_{n}"),
+            label: format!("Hub {n} · Perimeter"),
+            role: "Outer fence, gate & trail coverage relay".into(),
+            ring: 2,
+            lat: loc.lat + dy / meters_per_deg_lat,
+            lon: loc.lon + dx / meters_per_deg_lon,
+        });
+    }
+
+    // Build average configuration package items (grounded on orders.rs pricing)
+    let mut items: Vec<QuotePackageItem> = Vec::new();
+    match preset {
+        "acreage_ranch" => {
+            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: hub_count, unit_price_usd: 495, est_annual_saved_usd: 1120 });
+            items.push(QuotePackageItem { sku_id: "beacon".into(), name: "Trail & Ridge Solar Beacon".into(), quantity: (hub_count / 3).max(1), unit_price_usd: 540, est_annual_saved_usd: 980 });
+            items.push(QuotePackageItem { sku_id: "hearth_ess".into(), name: "Whole-Home Battery & Solar Kit".into(), quantity: 1, unit_price_usd: 1890, est_annual_saved_usd: 2380 });
+            items.push(QuotePackageItem { sku_id: "gobox".into(), name: "Team Phone & Office Box".into(), quantity: 1, unit_price_usd: 780, est_annual_saved_usd: 2460 });
+            items.push(QuotePackageItem { sku_id: "handset_sled".into(), name: "Snap-On Long-Range Phone Case".into(), quantity: 4, unit_price_usd: 195, est_annual_saved_usd: 480 });
+        }
+        "resort_club" => {
+            let markers = hub_count.max(4);
+            let bulbs = (markers / 2).max(2);
+            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: markers, unit_price_usd: 495, est_annual_saved_usd: 1120 });
+            items.push(QuotePackageItem { sku_id: "bulb".into(), name: "Smart Streetlight Hub".into(), quantity: bulbs, unit_price_usd: 360, est_annual_saved_usd: 940 });
+            items.push(QuotePackageItem { sku_id: "gobox".into(), name: "Team Phone & Office Box".into(), quantity: 1, unit_price_usd: 780, est_annual_saved_usd: 2460 });
+            items.push(QuotePackageItem { sku_id: "ear_bridge".into(), name: "Open-Ear Team Earbuds Pair".into(), quantity: (markers / 2).clamp(4, 24), unit_price_usd: 165, est_annual_saved_usd: 420 });
+        }
+        "business_lot" => {
+            let bulbs = (hub_count / 2).max(1);
+            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: hub_count, unit_price_usd: 495, est_annual_saved_usd: 1120 });
+            items.push(QuotePackageItem { sku_id: "bulb".into(), name: "Smart Streetlight Hub".into(), quantity: bulbs, unit_price_usd: 360, est_annual_saved_usd: 940 });
+            items.push(QuotePackageItem { sku_id: "gobox".into(), name: "Team Phone & Office Box".into(), quantity: 1, unit_price_usd: 780, est_annual_saved_usd: 2460 });
+            items.push(QuotePackageItem { sku_id: "ear_bridge".into(), name: "Open-Ear Team Earbuds Pair".into(), quantity: 4, unit_price_usd: 165, est_annual_saved_usd: 420 });
+        }
+        "town_neighborhood" => {
+            let markers = hub_count.max(4);
+            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: markers, unit_price_usd: 495, est_annual_saved_usd: 1120 });
+            items.push(QuotePackageItem { sku_id: "bulb".into(), name: "Smart Streetlight Hub".into(), quantity: (markers / 2).max(2), unit_price_usd: 360, est_annual_saved_usd: 940 });
+            items.push(QuotePackageItem { sku_id: "gobox".into(), name: "Team Phone & Office Box".into(), quantity: 1, unit_price_usd: 780, est_annual_saved_usd: 2460 });
+            items.push(QuotePackageItem { sku_id: "beacon".into(), name: "Trail & Ridge Solar Beacon".into(), quantity: 2, unit_price_usd: 540, est_annual_saved_usd: 980 });
+        }
+        _ => {
+            // home_yard
+            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: hub_count, unit_price_usd: 495, est_annual_saved_usd: 1120 });
+            items.push(QuotePackageItem { sku_id: "hearth_ess".into(), name: "Whole-Home Battery & Solar Kit".into(), quantity: 1, unit_price_usd: 1890, est_annual_saved_usd: 2380 });
+            items.push(QuotePackageItem { sku_id: "zero_switch".into(), name: "Peel-and-Stick Wire-Free Switch Pack (4x)".into(), quantity: 2, unit_price_usd: 140, est_annual_saved_usd: 320 });
+            items.push(QuotePackageItem { sku_id: "handset_sled".into(), name: "Snap-On Long-Range Phone Case".into(), quantity: 2, unit_price_usd: 195, est_annual_saved_usd: 480 });
+        }
+    }
+
+    let cost_mid: f64 = items
+        .iter()
+        .map(|it| (it.quantity as f64) * (it.unit_price_usd as f64))
+        .sum();
+    let cost_low_usd = round_nearest_50(cost_mid * 0.88);
+    let cost_high_usd = round_nearest_50(cost_mid * 1.15).max(cost_low_usd + 150);
+    let after_credit_low_usd = if is_us {
+        round_nearest_50((cost_low_usd as f64) * 0.70)
+    } else {
+        cost_low_usd
+    };
+    let after_credit_high_usd = if is_us {
+        round_nearest_50((cost_high_usd as f64) * 0.70).max(after_credit_low_usd + 100)
+    } else {
+        cost_high_usd
+    };
+
+    let base_saved: f64 = items
+        .iter()
+        .map(|it| (it.quantity as f64) * (it.est_annual_saved_usd as f64))
+        .sum();
+    let rate_mult = (avg_cents_kwh / 16.0).clamp(0.80, 1.85);
+    let annual_savings_low_usd = round_nearest_50(base_saved * rate_mult * 0.85);
+    let annual_savings_high_usd = round_nearest_50(base_saved * rate_mult * 1.15).max(annual_savings_low_usd + 150);
+
+    let recommended_kit_id = match preset {
+        "acreage_ranch" => "acreage_ranch",
+        "resort_club" => "resort_club",
+        "business_lot" => "main_street_shop",
+        "town_neighborhood" => "resort_club",
+        _ => "family_home",
+    };
+
+    let cart_query = items
+        .iter()
+        .map(|it| format!("{}:{}", it.sku_id, it.quantity))
+        .collect::<Vec<_>>()
+        .join(",");
+
+    let suggested_zoom: u8 = if area_acres <= 2.0 {
+        17
+    } else if area_acres <= 15.0 {
+        16
+    } else if area_acres <= 120.0 {
+        15
+    } else if area_acres <= 400.0 {
+        14
+    } else {
+        13
+    };
+
+    json!({
+        "ok": true,
+        "location": loc,
+        "inputs": {
+            "area_acres": (area_acres * 100.0).round() / 100.0,
+            "preset": preset,
+            "terrain": terrain,
+        },
+        "geometry": {
+            "radius_m": (radius_m * 10.0).round() / 10.0,
+            "radius_ft": radius_ft,
+            "radius_miles": radius_miles,
+            "extended_voice_radius_miles": ext_voice_miles,
+            "suggested_zoom": suggested_zoom,
+            "hub_count": hub_count,
+            "hub_min": hub_min,
+            "hub_max": hub_max,
+            "hub_nodes": hub_nodes,
+        },
+        "quote": {
+            "currency": "USD",
+            "cost_low_usd": cost_low_usd,
+            "cost_mid_usd": nudge_safe_usd(cost_mid.round() as u32),
+            "cost_high_usd": cost_high_usd,
+            "after_credit_low_usd": after_credit_low_usd,
+            "after_credit_high_usd": after_credit_high_usd,
+            "annual_savings_low_usd": annual_savings_low_usd,
+            "annual_savings_high_usd": annual_savings_high_usd,
+            "monthly_fee_usd": 0,
+            "recommended_kit_id": recommended_kit_id,
+            "cart_query": cart_query,
+            "package_items": items,
+        },
+        "local_nuances": nuances,
+    })
+}
+
+pub async fn get_quote_geocode(Query(q): Query<GeocodeQuery>) -> impl IntoResponse {
+    let loc = tokio::task::spawn_blocking(move || {
+        resolve_location_blocking(q.q.as_deref(), q.lat, q.lon)
+    })
+    .await
+    .unwrap_or_else(|_| resolve_location_blocking(Some("37046"), None, None));
+    Json(json!({ "ok": true, "location": loc }))
+}
+
+pub async fn get_quote_estimate(Query(req): Query<QuoteEstimateReq>) -> impl IntoResponse {
+    let val = tokio::task::spawn_blocking(move || compute_quote_estimate_blocking(&req))
+        .await
+        .unwrap_or_else(|_| compute_quote_estimate_blocking(&QuoteEstimateReq::default()));
+    Json(val)
+}
+
+pub async fn post_quote_estimate(body: Option<Json<QuoteEstimateReq>>) -> impl IntoResponse {
+    let req = body.map(|b| b.0).unwrap_or_default();
+    let val = tokio::task::spawn_blocking(move || compute_quote_estimate_blocking(&req))
+        .await
+        .unwrap_or_else(|_| compute_quote_estimate_blocking(&QuoteEstimateReq::default()));
+    Json(val)
+}
+
+fn adler32(data: &[u8]) -> u32 {
+    const MOD_ADLER: u32 = 65_521;
+    let mut a: u32 = 1;
+    let mut b: u32 = 0;
+    for &byte in data {
+        a = (a + byte as u32) % MOD_ADLER;
+        b = (b + a) % MOD_ADLER;
+    }
+    (b << 16) | a
+}
+
+fn png_crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFF_u32;
+    for &b in bytes {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+fn push_png_chunk(out: &mut Vec<u8>, chunk_type: &[u8; 4], payload: &[u8]) {
+    out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    out.extend_from_slice(chunk_type);
+    out.extend_from_slice(payload);
+    let mut crc_buf = Vec::with_capacity(4 + payload.len());
+    crc_buf.extend_from_slice(chunk_type);
+    crc_buf.extend_from_slice(payload);
+    out.extend_from_slice(&png_crc32(&crc_buf).to_be_bytes());
+}
+
+/// Pure-Rust valid 64x64 RGB PNG fallback tile if upstream map tile fetch fails or times out.
+pub fn fallback_grid_png(light: bool) -> Vec<u8> {
+    const W: usize = 64;
+    const H: usize = 64;
+    let bg = if light { [241_u8, 245, 249] } else { [9_u8, 15, 28] };
+    let line = if light { [203_u8, 213, 225] } else { [24_u8, 38, 62] };
+    let mut raw = Vec::with_capacity(H * (1 + W * 3));
+    for y in 0..H {
+        raw.push(0); // filter type None
+        for x in 0..W {
+            let px = if x == 0 || y == 0 || x == 32 || y == 32 { line } else { bg };
+            raw.extend_from_slice(&px);
+        }
+    }
+    // Single stored zlib block (raw len is 64 * 193 = 12352 < 65535)
+    let len = raw.len() as u16;
+    let nlen = !len;
+    let mut z = Vec::with_capacity(2 + 5 + raw.len() + 4);
+    z.push(0x78);
+    z.push(0x01);
+    z.push(0x01); // BFINAL=1, BTYPE=00 (stored)
+    z.extend_from_slice(&len.to_le_bytes());
+    z.extend_from_slice(&nlen.to_le_bytes());
+    z.extend_from_slice(&raw);
+    z.extend_from_slice(&adler32(&raw).to_be_bytes());
+
+    let mut png = Vec::with_capacity(z.len() + 64);
+    png.extend_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&(W as u32).to_be_bytes());
+    ihdr.extend_from_slice(&(H as u32).to_be_bytes());
+    ihdr.push(8); // bit depth
+    ihdr.push(2); // RGB
+    ihdr.push(0); // compression
+    ihdr.push(0); // filter
+    ihdr.push(0); // interlace
+    push_png_chunk(&mut png, b"IHDR", &ihdr);
+    push_png_chunk(&mut png, b"IDAT", &z);
+    push_png_chunk(&mut png, b"IEND", &[]);
+    png
+}
+
+pub async fn get_quote_map_tile(
+    AxumPath((theme_raw, z, x, y_raw)): AxumPath<(String, u8, u32, String)>,
+) -> impl IntoResponse {
+    let y_str = y_raw.strip_suffix(".png").unwrap_or(&y_raw);
+    let Ok(y) = y_str.parse::<u32>() else {
+        return (StatusCode::BAD_REQUEST, HeaderMap::new(), Vec::new());
+    };
+    if z > 19 {
+        return (StatusCode::BAD_REQUEST, HeaderMap::new(), Vec::new());
+    }
+    let max_coord = 1_u32 << z;
+    if x >= max_coord || y >= max_coord {
+        return (StatusCode::BAD_REQUEST, HeaderMap::new(), Vec::new());
+    }
+    let theme = if theme_raw.eq_ignore_ascii_case("sat") || theme_raw.eq_ignore_ascii_case("satellite") {
+        "sat"
+    } else if theme_raw.eq_ignore_ascii_case("light") {
+        "light"
+    } else {
+        "dark"
+    };
+    let ck = format!("{theme}/{z}/{x}/{y}");
+
+    let (bytes, cacheable) = if let Some(hit) = tile_cache().lock().ok().and_then(|g| g.get(&ck).cloned()) {
+        (hit, true)
+    } else {
+        let fetched = tokio::task::spawn_blocking(move || {
+            let url = match theme {
+                "sat" => format!("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"),
+                "light" => format!("https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"),
+                _ => format!("https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"),
+            };
+            let out = Command::new("curl")
+                .args(["-sS", "-f", "-L", "--max-time", "4", &url])
+                .output()
+                .ok();
+            let valid_img = |b: &[u8]| b.starts_with(b"\x89PNG\r\n\x1a\n") || b.starts_with(b"\xff\xd8\xff");
+            match out {
+                Some(o) if o.status.success() && valid_img(&o.stdout) => (o.stdout, true),
+                _ => (fallback_grid_png(theme == "light"), false),
+            }
+        })
+        .await
+        .unwrap_or_else(|_| (fallback_grid_png(theme == "light"), false));
+
+        if fetched.1 {
+            if let Ok(mut g) = tile_cache().lock() {
+                if g.len() >= MAX_CACHE_ENTRIES {
+                    g.clear();
+                }
+                g.insert(ck, fetched.0.clone());
+            }
+        }
+        fetched
+    };
+
+    let ctype = if bytes.starts_with(b"\xff\xd8\xff") {
+        "image/jpeg"
+    } else {
+        "image/png"
+    };
+    let cc_header = if cacheable {
+        "public, max-age=86400, immutable"
+    } else {
+        "no-store, max-age=0"
+    };
+    let mut hdrs = HeaderMap::new();
+    hdrs.insert(header::CONTENT_TYPE, HeaderValue::from_static(ctype));
+    hdrs.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(cc_header),
+    );
+    hdrs.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    hdrs.insert(
+        axum::http::HeaderName::from_static("cross-origin-resource-policy"),
+        HeaderValue::from_static("cross-origin"),
+    );
+    (StatusCode::OK, hdrs, bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_flagship_and_all_zip3_states_without_banned_strings() {
+        let cg = resolve_location_blocking(Some("37046"), None, None);
+        assert_eq!(cg.state_code, "TN");
+        assert!(cg.municipality.contains("College Grove"));
+
+        let sb = resolve_location_blocking(Some("93101"), None, None);
+        assert_eq!(sb.state_code, "CA");
+        assert!(sb.municipality.contains("Santa Barbara"));
+
+        assert_eq!(us_zip_to_state_code("30301"), Some("GA"));
+        assert_eq!(us_zip_to_state_code("99701"), Some("AK"));
+        assert_eq!(us_zip_to_state_code("04101"), Some("ME"));
+        assert_eq!(us_zip_to_state_code("78746"), Some("TX"));
+
+        for prof in STATE_PROFILES {
+            assert!(!prof.utility_name.contains('$'));
+            assert!(!prof.hazards.contains('$'));
+            assert!(!prof.incentives.contains('$'));
+        }
+    }
+
+    #[test]
+    fn quote_estimate_radial_geometry_and_price_bounds_work() {
+        let req = QuoteEstimateReq {
+            query: Some("37046".into()),
+            lat: None,
+            lon: None,
+            area_acres: Some(100.0),
+            preset: Some("resort_club".into()),
+            terrain: Some("mixed".into()),
+        };
+        let res = compute_quote_estimate_blocking(&req);
+        assert_eq!(res["ok"].as_bool(), Some(true));
+        let nodes = res["geometry"]["hub_nodes"].as_array().unwrap();
+        assert!(nodes.len() >= 2);
+        assert_eq!(nodes[0]["ring"].as_u64(), Some(0));
+        let low = res["quote"]["cost_low_usd"].as_u64().unwrap();
+        let high = res["quote"]["cost_high_usd"].as_u64().unwrap();
+        assert!(low > 0 && low < high);
+        assert_eq!(res["quote"]["monthly_fee_usd"].as_u64(), Some(0));
+        let dumped = res.to_string();
+        assert!(!dumped.contains('$'));
+    }
+
+    #[test]
+    fn fallback_png_is_valid_png_signature_and_chunks() {
+        let png = fallback_grid_png(false);
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(png.windows(4).any(|w| w == b"IHDR"));
+        assert!(png.windows(4).any(|w| w == b"IDAT"));
+        assert!(png.windows(4).any(|w| w == b"IEND"));
+    }
+}
