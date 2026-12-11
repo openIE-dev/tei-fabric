@@ -43,9 +43,12 @@ mod cad_synth;
 mod calib;
 mod comms;
 mod corridor;
+mod ecosystem_parity;
 mod fleet_twin;
 mod handset;
 mod home;
+mod mcp_http;
+mod orders;
 mod showcase;
 
 /// One pending chunked upload. Lives only until the final chunk arrives or
@@ -83,6 +86,8 @@ struct AppState {
     auth: Arc<auth::AuthStore>,
     /// Persisted per-user Cloud Fleet Digital Twins, frame ingestion & OTA state.
     fleet_twins: Arc<fleet_twin::FleetTwinsStore>,
+    /// Persisted 1-click site trial & starter-kit reservations (`orders-reservations.json`).
+    orders: Arc<orders::OrdersStore>,
 }
 
 impl AppState {
@@ -1484,8 +1489,10 @@ async fn rate_limit_middleware(
         (45usize, "email-start")
     } else if path.starts_with("/api/auth/") {
         (240usize, "auth")
-    } else if path.starts_with("/api/agent/") {
+    } else if path.starts_with("/api/agent/") || path == "/mcp" {
         (600usize, "agent")
+    } else if path == "/api/orders/reserve" {
+        (60usize, "orders")
     } else {
         (0usize, "")
     };
@@ -1593,6 +1600,7 @@ pub(crate) fn build_router(state: AppState) -> Router {
             HeaderName::from_static("x-chunk-total"),
             HeaderName::from_static("x-thermoedge-webhook-secret"),
             HeaderName::from_static("x-thermoedge-org"),
+            HeaderName::from_static("mcp-session-id"),
         ])
         .expose_headers([
             HeaderName::from_static("x-thermoedge-voice"),
@@ -1706,6 +1714,32 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/api/showcase/ecosystems", get(showcase::get_showcase_ecosystems))
         .route("/api/showcase/implement", post(showcase::post_showcase_implement))
         .route("/api/showcase/xr-scene", get(showcase::get_showcase_xr_scene))
+        .route(
+            "/api/showcase/life-kit",
+            get(ecosystem_parity::get_showcase_life_kit).post(ecosystem_parity::post_showcase_life_kit),
+        )
+        .route(
+            "/api/fleet/surface-posture",
+            get(ecosystem_parity::get_surface_posture).post(ecosystem_parity::post_surface_posture),
+        )
+        .route(
+            "/api/fleet/spatial-pnt",
+            get(ecosystem_parity::get_spatial_pnt).post(ecosystem_parity::post_spatial_pnt),
+        )
+        .route(
+            "/api/fleet/pai-science",
+            get(ecosystem_parity::get_pai_science).post(ecosystem_parity::post_pai_science),
+        )
+        .route("/api/orders/catalog", get(orders::get_orders_catalog))
+        .route("/mcp", get(mcp_http::get_mcp_info).post(mcp_http::post_mcp))
+        .route("/.well-known/mcp.json", get(mcp_http::get_well_known_mcp))
+        .route("/.well-known/agent-card.json", get(mcp_http::get_well_known_agent_card))
+        .merge(
+            Router::new()
+                .route("/api/orders/reserve", post(orders::post_orders_reserve))
+                .route("/api/orders/receipt/{id}", get(orders::get_order_receipt))
+                .with_state(state.orders.clone()),
+        )
         .route("/api/cad/catalog", get(cad_synth::get_cad_catalog))
         .route("/api/cad/synthesize", post(cad_synth::post_cad_synthesize))
         .route("/api/cad/fab-pack", post(cad_synth::post_cad_fab_pack))
@@ -1799,6 +1833,12 @@ async fn main() -> anyhow::Result<()> {
     );
     let fleet_twins = Arc::new(fleet_twin::FleetTwinsStore::load_or_new(fleet_twins_path));
 
+    let orders_path = std::path::PathBuf::from(
+        std::env::var("ORDERS_STORE_PATH")
+            .unwrap_or_else(|_| "orders-reservations.json".to_string()),
+    );
+    let orders = Arc::new(orders::OrdersStore::load_or_new(orders_path));
+
     // Forge build host: enabled only where a cargo toolchain AND the
     // skeleton tree are present. FORGE_WORKSPACE_ROOT overrides discovery.
     let forge = {
@@ -1835,6 +1875,7 @@ async fn main() -> anyhow::Result<()> {
         forge: Arc::new(forge),
         auth,
         fleet_twins,
+        orders,
     };
 
     let app = build_router(state);

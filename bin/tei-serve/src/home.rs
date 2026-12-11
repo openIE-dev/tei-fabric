@@ -96,8 +96,7 @@ pub async fn get_home_catalog() -> impl IntoResponse {
     }))
 }
 
-pub async fn post_home_plan(body: Option<Json<CloudHomePlanReq>>) -> impl IntoResponse {
-    let req = body.map(|j| j.0).unwrap_or_default();
+pub fn build_home_plan_json(req: &CloudHomePlanReq) -> (HeaderMap, Json<serde_json::Value>) {
     let rooms = req.rooms.clamp(2, 48);
     let switches = ((rooms as f64) * 1.6).ceil() as u32;
     let thermostats = ((rooms as f64) / 4.0).ceil().clamp(1.0, 6.0) as u32;
@@ -128,6 +127,11 @@ pub async fn post_home_plan(body: Option<Json<CloudHomePlanReq>>) -> impl IntoRe
             "receipt_sha256": receipt
         })),
     )
+}
+
+pub async fn post_home_plan(body: Option<Json<CloudHomePlanReq>>) -> impl IntoResponse {
+    let req = body.map(|j| j.0).unwrap_or_default();
+    build_home_plan_json(&req)
 }
 
 pub async fn post_home_drill(Json(req): Json<CloudHomeDrillReq>) -> impl IntoResponse {

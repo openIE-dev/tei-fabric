@@ -99,8 +99,7 @@ pub async fn get_comms_catalog() -> impl IntoResponse {
     }))
 }
 
-pub async fn post_comms_plan(body: Option<Json<CloudCommsPlanReq>>) -> impl IntoResponse {
-    let req = body.map(|j| j.0).unwrap_or_default();
+pub fn build_comms_plan_json(req: &CloudCommsPlanReq) -> (HeaderMap, Json<serde_json::Value>) {
     let seats = req.seats.clamp(10, 50_000);
     let voice_min = req.monthly_voice_minutes;
     let onnet_share = (req.onnet_call_share_pct / 100.0).clamp(0.0, 0.98);
@@ -153,6 +152,11 @@ pub async fn post_comms_plan(body: Option<Json<CloudCommsPlanReq>>) -> impl Into
             "blake3_receipt": receipt
         })),
     )
+}
+
+pub async fn post_comms_plan(body: Option<Json<CloudCommsPlanReq>>) -> impl IntoResponse {
+    let req = body.map(|j| j.0).unwrap_or_default();
+    build_comms_plan_json(&req)
 }
 
 pub async fn post_comms_voice_turn(Json(req): Json<CloudVoiceTurnReq>) -> impl IntoResponse {

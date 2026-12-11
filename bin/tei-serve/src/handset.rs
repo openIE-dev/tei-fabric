@@ -153,8 +153,7 @@ pub async fn get_handset_catalog() -> impl IntoResponse {
     }))
 }
 
-pub async fn post_handset_plan(body: Option<Json<CloudHandsetPlanReq>>) -> impl IntoResponse {
-    let req = body.map(|j| j.0).unwrap_or_default();
+pub fn build_handset_plan_json(req: &CloudHandsetPlanReq) -> (HeaderMap, Json<serde_json::Value>) {
     let handsets = req.handsets.clamp(1, 5000);
     let sleds = req.sleeve_sleds.min(handsets);
     let earpieces = req.earpieces.clamp(0, 5000);
@@ -184,6 +183,11 @@ pub async fn post_handset_plan(body: Option<Json<CloudHandsetPlanReq>>) -> impl 
             "receipt_sha256": receipt
         })),
     )
+}
+
+pub async fn post_handset_plan(body: Option<Json<CloudHandsetPlanReq>>) -> impl IntoResponse {
+    let req = body.map(|j| j.0).unwrap_or_default();
+    build_handset_plan_json(&req)
 }
 
 pub async fn post_handset_cascade(Json(req): Json<CloudHandsetCascadeReq>) -> impl IntoResponse {

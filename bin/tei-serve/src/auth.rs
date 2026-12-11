@@ -3432,6 +3432,9 @@ mod tests {
             fleet_twins: Arc::new(crate::fleet_twin::FleetTwinsStore::load_or_new(
                 temp.path.with_extension("ft.json"),
             )),
+            orders: Arc::new(crate::orders::OrdersStore::load_or_new(
+                temp.path.with_extension("ord.json"),
+            )),
         };
         (build_router(state), temp)
     }
@@ -3939,5 +3942,76 @@ mod tests {
         let log_v: serde_json::Value =
             serde_json::from_slice(&axum::body::to_bytes(aud_log.into_body(), usize::MAX).await.unwrap()).unwrap();
         assert!(log_v["audit_log"].as_array().unwrap().len() >= 2);
+    }
+
+    #[tokio::test]
+    async fn public_parity_orders_and_mcp_endpoints_work_end_to_end() {
+        let (app, _tmp) = test_app();
+
+        for path in [
+            "/api/showcase/life-kit",
+            "/api/fleet/surface-posture",
+            "/api/fleet/spatial-pnt",
+            "/api/fleet/pai-science",
+            "/api/orders/catalog",
+            "/.well-known/mcp.json",
+            "/.well-known/agent-card.json",
+        ] {
+            let r = app
+                .clone()
+                .oneshot(HttpRequest::builder().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::OK, "path {path} did not return 200");
+        }
+
+        let rsv = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method("POST")
+                    .uri("/api/orders/reserve")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"kit_id":"resort_club","contact_name":"Test Buyer","contact_email":"buyer@club.example","property_name":"Test Club"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rsv.status(), StatusCode::OK);
+        let rsv_v: serde_json::Value =
+            serde_json::from_slice(&axum::body::to_bytes(rsv.into_body(), usize::MAX).await.unwrap()).unwrap();
+        let rsv_id = rsv_v["reservation_id"].as_str().unwrap();
+        assert!(rsv_id.starts_with("TE-RSV-"));
+
+        let rec = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .uri(format!("/api/orders/receipt/{rsv_id}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rec.status(), StatusCode::OK);
+        let rec_v: serde_json::Value =
+            serde_json::from_slice(&axum::body::to_bytes(rec.into_body(), usize::MAX).await.unwrap()).unwrap();
+        assert_eq!(rec_v["contact_email"], "b***@club.example");
+
+        let mcp = app
+            .oneshot(
+                HttpRequest::builder()
+                    .method("POST")
+                    .uri("/mcp")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(mcp.status(), StatusCode::OK);
+        let mcp_v: serde_json::Value =
+            serde_json::from_slice(&axum::body::to_bytes(mcp.into_body(), usize::MAX).await.unwrap()).unwrap();
+        assert!(mcp_v["result"]["tools"].as_array().unwrap().len() >= 10);
     }
 }
