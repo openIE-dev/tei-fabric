@@ -951,7 +951,7 @@ fn build_local_nuances(loc: &ResolvedLocation, area_acres: f64, preset: &str) ->
         "resort_club" => "Clamp to light poles & starter sheds in 4 minutes — zero fairway digging.",
         "acreage_ranch" => "Attach to barn rooflines, fence posts, or ridge poles with zero trenching.",
         "business_lot" => "Twist into parking light sockets + place one desk box inside.",
-        "town_neighborhood" => "Mount invisibly on existing light poles and civic eaves.",
+        "town_neighborhood" => "Clamps directly onto existing street poles and roofline eaves.",
         _ => "Clip under roof eaves or porch posts + peel-and-stick indoor switches.",
     };
 
