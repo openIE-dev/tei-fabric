@@ -129,25 +129,25 @@ pub fn hardware_skus_catalog() -> Vec<HardwareSkuItem> {
             unit_price_usd: 495,
             est_annual_saved_usd: 1_120,
             setup_minutes: 4,
-            summary: "Weather-sealed solar box that clamps onto any post, sign, or roof with zero trenching.".into(),
+            summary: "Weather-sealed solar box that clamps onto existing posts or eaves without street trenching (elevated utility poles require attachment approval).".into(),
         },
         HardwareSkuItem {
             id: "bulb".into(),
             name: "Smart Streetlight Hub".into(),
             category: "Outdoor & Property".into(),
             unit_price_usd: 360,
-            est_annual_saved_usd: 940,
-            setup_minutes: 2,
-            summary: "Twists into existing outdoor light fixtures in two minutes for parking-lot coverage.".into(),
+            est_annual_saved_usd: 210,
+            setup_minutes: 15,
+            summary: "Photocell-socket module for existing outdoor lights; elevated pole installation uses a certified lift crew and fixture inspection.".into(),
         },
         HardwareSkuItem {
             id: "hearth_ess".into(),
             name: "Whole-Home Battery & Solar Kit".into(),
             category: "Home & Solar".into(),
             unit_price_usd: 1_890,
-            est_annual_saved_usd: 2_380,
-            setup_minutes: 20,
-            summary: "Quiet home wall battery and solar starter kit that rides smoothly through grid blackouts.".into(),
+            est_annual_saved_usd: 680,
+            setup_minutes: 180,
+            summary: "Safety-listed home battery and solar kit installed by a licensed electrician with local AHJ permit and utility interconnection.".into(),
         },
         HardwareSkuItem {
             id: "zero_switch".into(),
@@ -520,9 +520,9 @@ pub fn create_reservation(store: &OrdersStore, req: OrderReserveReq) -> Result<V
     };
 
     let checklist = vec![
-        "Zero trenching, zero drywall rewiring, and zero mandatory carrier contracts.".into(),
-        "Ships pre-paired: clamp solar hubs onto existing poles or eaves in minutes.".into(),
-        "Live property Wi-Fi, storm backup power, and off-grid team voice work from Day 1.".into(),
+        "Installation & permits scoped: licensed electrician & AHJ permits included when tying in AC battery backup or elevated poles.".into(),
+        "Service & backhaul clarity: local software has zero license fee; optional Care/SLA plans and external carrier/911 links are itemized separately.".into(),
+        "Maintenance & insurance ready: annual lens/seal care, 5-10 yr battery reserve, installer COI (USD 1M-2M), and UL 9540 setback docs provided.".into(),
     ];
 
     let canonical_payload = canonical_order_payload(

@@ -2539,6 +2539,24 @@ fn portal_catalog_json() -> serde_json::Value {
             "description": "Write solar-surplus calibration ledgers and sensor drift snapshots to S3-compatible buckets."
         },
         {
+            "provider": "txscience_tv",
+            "name": "Transaction Science TV (Ticker / MOQT)",
+            "category": "Live Reality Stream",
+            "placeholder_target": "https://tv.transaction.science/api/ticker",
+            "default_scopes": ["running_sum_s", "branch_odds", "wai.feed.state ops"],
+            "default_auth_kind": "ed25519_moqt",
+            "description": "Publish signed CausalOp patches and 3-lane ticker tiles from ThermoEdge Reality Engine directly to Transaction Science TV."
+        },
+        {
+            "provider": "settlement_desk",
+            "name": "Settlement Desk (settlement.science)",
+            "category": "Risk & Non-Custodial Settlement",
+            "placeholder_target": "https://settlement.science/api/desk/ingest",
+            "default_scopes": ["settlement-desk/1 receipts", "Class B/C/D limits", "x402 billing"],
+            "default_auth_kind": "passkey_x402",
+            "description": "Bridge Reality Engine paper/research receipts, Zodiac price bands, and HTTP 402 signal meters to Settlement Science."
+        },
+        {
             "provider": "custom",
             "name": "Custom Portal / Webhook / MCP",
             "category": "Bring Your Own Portal",
@@ -2621,6 +2639,8 @@ pub async fn upsert_portal(
             "gdrive" => "Google Drive".to_string(),
             "slack" => "Slack".to_string(),
             "s3_r2" => "S3 / R2".to_string(),
+            "txscience_tv" => "Transaction Science TV".to_string(),
+            "settlement_desk" => "Settlement Desk".to_string(),
             other => other.to_string(),
         });
     let secret = req.secret.unwrap_or_default();

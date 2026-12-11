@@ -1,0 +1,20 @@
+[package]
+name = "tei-reality"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust deterministic Reality Engine, Class A-E financial edge workloads, bitemporal signed ledger, Shapley attribution, and Transaction Science / Settlement bridges (native + wasm32)."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "alloc", "arithmetic"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true

@@ -50,6 +50,7 @@ mod home;
 mod mcp_http;
 mod orders;
 mod quote_estimator;
+mod reality;
 mod showcase;
 
 /// One pending chunked upload. Lives only until the final chunk arrives or
@@ -1728,10 +1729,19 @@ pub(crate) fn build_router(state: AppState) -> Router {
             get(ecosystem_parity::get_site_survey).post(ecosystem_parity::post_site_survey),
         )
         .route("/api/quote/geocode", get(quote_estimator::get_quote_geocode))
+        .route("/api/quote/estimate", get(quote_estimator::get_quote_estimate).post(quote_estimator::post_quote_estimate))
+        .route("/api/reality/catalog", get(reality::get_reality_catalog))
+        .route("/api/reality/scenarios", get(reality::get_reality_scenarios))
         .route(
-            "/api/quote/estimate",
-            get(quote_estimator::get_quote_estimate).post(quote_estimator::post_quote_estimate),
+            "/api/reality/replay",
+            get(reality::get_reality_replay).post(reality::post_reality_replay),
         )
+        .route("/api/reality/ingest", post(reality::post_reality_ingest))
+        .route("/api/reality/class-b/gate", post(reality::post_class_b_gate))
+        .route("/api/reality/class-c/revalue", post(reality::post_class_c_revalue))
+        .route("/api/reality/class-d/treasury", post(reality::post_class_d_treasury))
+        .route("/api/reality/ticker", get(reality::get_reality_ticker))
+        .route("/api/reality/settlement-bundle", get(reality::get_reality_settlement_bundle))
         .route(
             "/api/quote/map-tile/{theme}/{z}/{x}/{y}",
             get(quote_estimator::get_quote_map_tile),

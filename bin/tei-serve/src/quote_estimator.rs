@@ -324,6 +324,10 @@ pub struct QuoteEstimateReq {
     pub preset: Option<String>,
     #[serde(default)]
     pub terrain: Option<String>,
+    #[serde(default)]
+    pub install_mode: Option<String>,
+    #[serde(default)]
+    pub service_tier: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -440,7 +444,12 @@ fn nudge_safe_usd(v: u32) -> u32 {
 }
 
 fn round_nearest_50(v: f64) -> u32 {
-    let raw = (((v / 50.0).round() as i64).max(50)) as u32 * 50;
+    let raw = (((v / 50.0).round() as i64).max(1)) as u32 * 50;
+    nudge_safe_usd(raw)
+}
+
+fn round_nearest_5(v: f64) -> u32 {
+    let raw = (((v / 5.0).round() as i64).max(1)) as u32 * 5;
     nudge_safe_usd(raw)
 }
 
@@ -948,11 +957,11 @@ fn build_local_nuances(loc: &ResolvedLocation, area_acres: f64, preset: &str) ->
     let is_us = loc.country_code.eq_ignore_ascii_case("us") || loc.country_code.eq_ignore_ascii_case("pr");
 
     let mount_guidance = match preset {
-        "resort_club" => "Clamp to light poles & starter sheds in 4 minutes — zero fairway digging.",
-        "acreage_ranch" => "Attach to barn rooflines, fence posts, or ridge poles with zero trenching.",
-        "business_lot" => "Twist into parking light sockets + place one desk box inside.",
-        "town_neighborhood" => "Clamps directly onto existing street poles and roofline eaves.",
-        _ => "Clip under roof eaves or porch posts + peel-and-stick indoor switches.",
+        "resort_club" => "Pole & building mount via certified crew; aerial lift & pole-attachment review included for elevated fixtures.",
+        "acreage_ranch" => "Clamp low-voltage hubs on private barn eaves & fence posts; use a licensed electrician for AC battery tie-in.",
+        "business_lot" => "Twist onto privately owned lot lights or building fascia; commercial electrical/pole mounts follow local code.",
+        "town_neighborhood" => "Municipal/utility poles require formal attachment approval, licensed electrical tie-in & certified bucket crew.",
+        _ => "Eave & fence hubs avoid yard digging; whole-home battery tie-in requires a licensed electrician & transfer switch.",
     };
 
     if is_us {
@@ -973,15 +982,15 @@ fn build_local_nuances(loc: &ResolvedLocation, area_acres: f64, preset: &str) ->
             "us_credit_eligible": true,
             "municipality": {
                 "title": format!("{} · {}", loc.municipality, loc.county),
-                "permitting_note": format!("Zero digging across your {scope_phrase} in {}: low-voltage gear clips onto what you already own.", loc.municipality),
-                "local_dispatch_note": format!("Keeps local 911 & Text-to-911 working even when {} / {} cell towers drop.", loc.municipality, loc.county),
+                "permitting_note": format!("Private low-voltage mounts avoid street trenching across your {scope_phrase} in {}; whole-home AC batteries and elevated or utility-owned poles require local AHJ electrical permits and owner/utility attachment approval.", loc.municipality),
+                "local_dispatch_note": format!("On-site property intercom and NOAA alerts work off-grid; public 911 routing and outside calls in {} / {} require an active ISP, landline, cellular, or satellite carrier line.", loc.municipality, loc.county),
                 "recommended_mount": mount_guidance,
             },
             "utility": {
                 "provider_name": utility_provider,
                 "avg_rate_cents_kwh": prof.avg_cents_kwh,
                 "winter_sun_hours": winter_sun_hours,
-                "rate_and_solar_note": format!("~{:.1} cents/kWh local power & {:.1} winter sun hrs/day size your battery automatically.", prof.avg_cents_kwh, winter_sun_hours),
+                "rate_and_solar_note": format!("~{:.1} cents/kWh local power & {:.1} winter sun hrs/day size your battery; panel-tied batteries require utility interconnection.", prof.avg_cents_kwh, winter_sun_hours),
                 "outage_profile": format!("Built for {}.", prof.hazards.to_ascii_lowercase()),
             },
             "state_region": {
@@ -993,9 +1002,9 @@ fn build_local_nuances(loc: &ResolvedLocation, area_acres: f64, preset: &str) ->
             },
             "national": {
                 "country_label": "United States",
-                "emergency_backbone": "Receives local NOAA Weather Radio (162.400-162.550 MHz) alerts & keeps property phones active off-grid.",
-                "federal_incentives": "Qualifies toward the 30% Federal Clean Energy Credit (plus USDA rural grants where eligible).",
-                "spectrum_posture": "Zero monthly carrier contracts and zero radio licenses needed.",
+                "emergency_backbone": "Receives local NOAA Weather Radio alerts off-grid; public 911 and external calls require an active upstream carrier service.",
+                "federal_incentives": "Qualified >= 3 kWh battery/solar storage & its electrical install may be eligible for a 30% Federal Clean Energy Credit (comms hubs & phones excluded; verify with CPA).",
+                "spectrum_posture": "On-property mesh needs no ThermoEdge license fee; optional Care/SLA service plans and third-party backhaul billed separately.",
             }
         })
     } else {
@@ -1005,15 +1014,15 @@ fn build_local_nuances(loc: &ResolvedLocation, area_acres: f64, preset: &str) ->
             "us_credit_eligible": false,
             "municipality": {
                 "title": format!("{} · {}", loc.municipality, loc.country_name),
-                "permitting_note": format!("Wire-free clamp-on solar hubs mount on fences, eaves, and poles across {} with zero street trenching or structural cabling.", loc.municipality),
-                "local_dispatch_note": format!("Maintains private on-site phone & emergency coordination across {} when municipal cellular or fiber backhaul goes down.", loc.municipality),
+                "permitting_note": format!("Low-voltage solar hubs avoid road trenching across {} on private eaves/posts; AC battery connections and public/utility poles follow local electrical and municipal permits.", loc.municipality),
+                "local_dispatch_note": format!("Keeps internal site voice active in {} during outages; public emergency calls require an active local telecom or satellite carrier connection.", loc.municipality),
                 "recommended_mount": mount_guidance,
             },
             "utility": {
                 "provider_name": format!("Regional Grid ({})", loc.country_name),
                 "avg_rate_cents_kwh": 26.0,
                 "winter_sun_hours": winter_sun_hours,
-                "rate_and_solar_note": format!("Sized using {:.1} winter sun hours/day at latitude {:.1} deg for multi-day storm backup.", winter_sun_hours, loc.lat),
+                "rate_and_solar_note": format!("Sized using {:.1} winter sun hours/day at latitude {:.1} deg; grid-tied batteries require local DSO notification.", winter_sun_hours, loc.lat),
                 "outage_profile": "Balances local solar generation and battery reserve to buffer grid fluctuations and weather blackouts.",
             },
             "state_region": {
@@ -1021,13 +1030,13 @@ fn build_local_nuances(loc: &ResolvedLocation, area_acres: f64, preset: &str) ->
                 "grid_operator": format!("{} National Transmission Grid", loc.country_name),
                 "emergency_agency": format!("{} Civil Protection & Emergency Management", loc.country_name),
                 "regional_hazards": "Regional severe storms, wind feeder drops, and grid interruption continuity",
-                "state_incentives": format!("Check {} national/municipal clean-backup rebates and VAT solar exemptions.", loc.country_name),
+                "state_incentives": format!("Check {} national/municipal clean-backup rebates and VAT rules with a local tax advisor.", loc.country_name),
             },
             "national": {
                 "country_label": loc.country_name,
-                "emergency_backbone": "Delivers automatic storm alerts, local emergency calling handoff, and multi-day weather-sealed operation without cell tower dependency.",
-                "federal_incentives": "Zero mandatory cloud subscriptions required; international shipments follow destination country power-plug and voltage standards.",
-                "spectrum_posture": "Configured automatically for region-compliant license-free wireless bands.",
+                "emergency_backbone": "Delivers automatic weather alerts and local property intercom; outside PSTN & emergency dialing require an active carrier link.",
+                "federal_incentives": "Local operation carries zero ThermoEdge cloud fee; commercial SLA contracts, spares maintenance, and property insurance depend on site tier.",
+                "spectrum_posture": "Configured for region-compliant license-free bands; commercial poles follow local structural/electrical rules.",
             }
         })
     }
@@ -1046,6 +1055,21 @@ pub fn compute_quote_estimate_blocking(req: &QuoteEstimateReq) -> Value {
         "open" | "flat" | "clear" => "open",
         "heavy" | "woods" | "forest" | "hills" => "heavy",
         _ => "mixed",
+    };
+    let install_mode = match req.install_mode.as_deref().unwrap_or("certified_turnkey").trim().to_ascii_lowercase().as_str() {
+        "low_voltage_self" | "self" | "diy" => "low_voltage_self",
+        _ => "certified_turnkey",
+    };
+    let default_service = match preset {
+        "resort_club" | "business_lot" | "town_neighborhood" => "commercial_sla",
+        "acreage_ranch" => "care_plus",
+        _ => "self_managed",
+    };
+    let service_tier = match req.service_tier.as_deref().unwrap_or(default_service).trim().to_ascii_lowercase().as_str() {
+        "commercial_sla" | "sla" | "commercial" => "commercial_sla",
+        "care_plus" | "care" => "care_plus",
+        "self_managed" | "self" | "none" => "self_managed",
+        _ => default_service,
     };
 
     let loc = resolve_location_blocking(req.query.as_deref(), req.lat, req.lon);
@@ -1119,69 +1143,132 @@ pub fn compute_quote_estimate_blocking(req: &QuoteEstimateReq) -> Value {
         });
     }
 
-    // Build average configuration package items (grounded on orders.rs pricing)
+    // Build average configuration package items with realistic per-unit annual offsets
     let mut items: Vec<QuotePackageItem> = Vec::new();
     match preset {
         "acreage_ranch" => {
-            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: hub_count, unit_price_usd: 495, est_annual_saved_usd: 1120 });
-            items.push(QuotePackageItem { sku_id: "beacon".into(), name: "Trail & Ridge Solar Beacon".into(), quantity: (hub_count / 3).max(1), unit_price_usd: 540, est_annual_saved_usd: 980 });
-            items.push(QuotePackageItem { sku_id: "hearth_ess".into(), name: "Whole-Home Battery & Solar Kit".into(), quantity: 1, unit_price_usd: 1890, est_annual_saved_usd: 2380 });
-            items.push(QuotePackageItem { sku_id: "gobox".into(), name: "Team Phone & Office Box".into(), quantity: 1, unit_price_usd: 780, est_annual_saved_usd: 2460 });
-            items.push(QuotePackageItem { sku_id: "handset_sled".into(), name: "Snap-On Long-Range Phone Case".into(), quantity: 4, unit_price_usd: 195, est_annual_saved_usd: 480 });
+            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: hub_count, unit_price_usd: 495, est_annual_saved_usd: 240 });
+            items.push(QuotePackageItem { sku_id: "beacon".into(), name: "Trail & Ridge Solar Beacon".into(), quantity: (hub_count / 3).max(1), unit_price_usd: 540, est_annual_saved_usd: 220 });
+            items.push(QuotePackageItem { sku_id: "hearth_ess".into(), name: "Whole-Home Battery & Solar Kit".into(), quantity: 1, unit_price_usd: 1890, est_annual_saved_usd: 680 });
+            items.push(QuotePackageItem { sku_id: "gobox".into(), name: "Team Phone & Office Box".into(), quantity: 1, unit_price_usd: 780, est_annual_saved_usd: 960 });
+            items.push(QuotePackageItem { sku_id: "handset_sled".into(), name: "Snap-On Long-Range Phone Case".into(), quantity: 4, unit_price_usd: 195, est_annual_saved_usd: 140 });
         }
         "resort_club" => {
             let markers = hub_count.max(4);
             let bulbs = (markers / 2).max(2);
-            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: markers, unit_price_usd: 495, est_annual_saved_usd: 1120 });
-            items.push(QuotePackageItem { sku_id: "bulb".into(), name: "Smart Streetlight Hub".into(), quantity: bulbs, unit_price_usd: 360, est_annual_saved_usd: 940 });
-            items.push(QuotePackageItem { sku_id: "gobox".into(), name: "Team Phone & Office Box".into(), quantity: 1, unit_price_usd: 780, est_annual_saved_usd: 2460 });
-            items.push(QuotePackageItem { sku_id: "ear_bridge".into(), name: "Open-Ear Team Earbuds Pair".into(), quantity: (markers / 2).clamp(4, 24), unit_price_usd: 165, est_annual_saved_usd: 420 });
+            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: markers, unit_price_usd: 495, est_annual_saved_usd: 240 });
+            items.push(QuotePackageItem { sku_id: "bulb".into(), name: "Smart Streetlight Hub".into(), quantity: bulbs, unit_price_usd: 360, est_annual_saved_usd: 210 });
+            items.push(QuotePackageItem { sku_id: "gobox".into(), name: "Team Phone & Office Box".into(), quantity: 1, unit_price_usd: 780, est_annual_saved_usd: 960 });
+            items.push(QuotePackageItem { sku_id: "ear_bridge".into(), name: "Open-Ear Team Earbuds Pair".into(), quantity: (markers / 2).clamp(4, 24), unit_price_usd: 165, est_annual_saved_usd: 120 });
         }
         "business_lot" => {
             let bulbs = (hub_count / 2).max(1);
-            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: hub_count, unit_price_usd: 495, est_annual_saved_usd: 1120 });
-            items.push(QuotePackageItem { sku_id: "bulb".into(), name: "Smart Streetlight Hub".into(), quantity: bulbs, unit_price_usd: 360, est_annual_saved_usd: 940 });
-            items.push(QuotePackageItem { sku_id: "gobox".into(), name: "Team Phone & Office Box".into(), quantity: 1, unit_price_usd: 780, est_annual_saved_usd: 2460 });
-            items.push(QuotePackageItem { sku_id: "ear_bridge".into(), name: "Open-Ear Team Earbuds Pair".into(), quantity: 4, unit_price_usd: 165, est_annual_saved_usd: 420 });
+            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: hub_count, unit_price_usd: 495, est_annual_saved_usd: 240 });
+            items.push(QuotePackageItem { sku_id: "bulb".into(), name: "Smart Streetlight Hub".into(), quantity: bulbs, unit_price_usd: 360, est_annual_saved_usd: 210 });
+            items.push(QuotePackageItem { sku_id: "gobox".into(), name: "Team Phone & Office Box".into(), quantity: 1, unit_price_usd: 780, est_annual_saved_usd: 960 });
+            items.push(QuotePackageItem { sku_id: "ear_bridge".into(), name: "Open-Ear Team Earbuds Pair".into(), quantity: 4, unit_price_usd: 165, est_annual_saved_usd: 120 });
         }
         "town_neighborhood" => {
             let markers = hub_count.max(4);
-            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: markers, unit_price_usd: 495, est_annual_saved_usd: 1120 });
-            items.push(QuotePackageItem { sku_id: "bulb".into(), name: "Smart Streetlight Hub".into(), quantity: (markers / 2).max(2), unit_price_usd: 360, est_annual_saved_usd: 940 });
-            items.push(QuotePackageItem { sku_id: "gobox".into(), name: "Team Phone & Office Box".into(), quantity: 1, unit_price_usd: 780, est_annual_saved_usd: 2460 });
-            items.push(QuotePackageItem { sku_id: "beacon".into(), name: "Trail & Ridge Solar Beacon".into(), quantity: 2, unit_price_usd: 540, est_annual_saved_usd: 980 });
+            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: markers, unit_price_usd: 495, est_annual_saved_usd: 240 });
+            items.push(QuotePackageItem { sku_id: "bulb".into(), name: "Smart Streetlight Hub".into(), quantity: (markers / 2).max(2), unit_price_usd: 360, est_annual_saved_usd: 210 });
+            items.push(QuotePackageItem { sku_id: "gobox".into(), name: "Team Phone & Office Box".into(), quantity: 1, unit_price_usd: 780, est_annual_saved_usd: 960 });
+            items.push(QuotePackageItem { sku_id: "beacon".into(), name: "Trail & Ridge Solar Beacon".into(), quantity: 2, unit_price_usd: 540, est_annual_saved_usd: 220 });
         }
         _ => {
             // home_yard
-            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: hub_count, unit_price_usd: 495, est_annual_saved_usd: 1120 });
-            items.push(QuotePackageItem { sku_id: "hearth_ess".into(), name: "Whole-Home Battery & Solar Kit".into(), quantity: 1, unit_price_usd: 1890, est_annual_saved_usd: 2380 });
-            items.push(QuotePackageItem { sku_id: "zero_switch".into(), name: "Peel-and-Stick Wire-Free Switch Pack (4x)".into(), quantity: 2, unit_price_usd: 140, est_annual_saved_usd: 320 });
-            items.push(QuotePackageItem { sku_id: "handset_sled".into(), name: "Snap-On Long-Range Phone Case".into(), quantity: 2, unit_price_usd: 195, est_annual_saved_usd: 480 });
+            items.push(QuotePackageItem { sku_id: "marker".into(), name: "Outdoor Solar Hub".into(), quantity: hub_count, unit_price_usd: 495, est_annual_saved_usd: 240 });
+            items.push(QuotePackageItem { sku_id: "hearth_ess".into(), name: "Whole-Home Battery & Solar Kit".into(), quantity: 1, unit_price_usd: 1890, est_annual_saved_usd: 680 });
+            items.push(QuotePackageItem { sku_id: "zero_switch".into(), name: "Peel-and-Stick Wire-Free Switch Pack (4x)".into(), quantity: 2, unit_price_usd: 140, est_annual_saved_usd: 90 });
+            items.push(QuotePackageItem { sku_id: "handset_sled".into(), name: "Snap-On Long-Range Phone Case".into(), quantity: 2, unit_price_usd: 195, est_annual_saved_usd: 140 });
         }
     }
 
-    let cost_mid: f64 = items
+    let hardware_sum: f64 = items
         .iter()
         .map(|it| (it.quantity as f64) * (it.unit_price_usd as f64))
         .sum();
-    let cost_low_usd = round_nearest_50(cost_mid * 0.88);
-    let cost_high_usd = round_nearest_50(cost_mid * 1.15).max(cost_low_usd + 150);
-    let after_credit_low_usd = if is_us {
-        round_nearest_50((cost_low_usd as f64) * 0.70)
+    let is_commercial = matches!(preset, "resort_club" | "business_lot" | "town_neighborhood");
+    let spare_hardware_allowance = if is_commercial || hub_count >= 6 {
+        hardware_sum * 0.08
     } else {
-        cost_low_usd
+        0.0
     };
-    let after_credit_high_usd = if is_us {
-        round_nearest_50((cost_high_usd as f64) * 0.70).max(after_credit_low_usd + 100)
+    let eq_mid = hardware_sum + spare_hardware_allowance;
+    let equipment_low_usd = round_nearest_50(eq_mid * 0.94);
+    let equipment_high_usd = round_nearest_50(eq_mid * 1.10).max(equipment_low_usd + 100);
+
+    let has_hearth_ess = items.iter().any(|it| it.sku_id == "hearth_ess");
+    let bulb_qty: u32 = items.iter().filter(|it| it.sku_id == "bulb").map(|it| it.quantity).sum();
+    let field_node_qty: u32 = items
+        .iter()
+        .filter(|it| matches!(it.sku_id.as_str(), "marker" | "beacon" | "gobox"))
+        .map(|it| it.quantity)
+        .sum();
+    let licensed_pro_required = has_hearth_ess || bulb_qty > 0 || is_commercial;
+
+    // Installation, electrical tie-in, lift/bucket work, and AHJ permitting costs
+    let hearth_install_low = if has_hearth_ess { 1_650.0 } else { 0.0 };
+    let hearth_install_high = if has_hearth_ess { 2_650.0 } else { 0.0 };
+    let elevated_install_low = (bulb_qty as f64) * 190.0;
+    let elevated_install_high = (bulb_qty as f64) * 320.0;
+    let (lowv_install_low, lowv_install_high) = if install_mode == "low_voltage_self" && !is_commercial {
+        (0.0, 0.0)
     } else {
-        cost_high_usd
+        ((field_node_qty as f64) * 110.0, (field_node_qty as f64) * 175.0)
     };
+    let raw_inst_low = hearth_install_low + elevated_install_low + lowv_install_low;
+    let raw_inst_high = hearth_install_high + elevated_install_high + lowv_install_high;
+    let install_permits_low_usd = if raw_inst_low > 0.0 { round_nearest_50(raw_inst_low) } else { 0 };
+    let install_permits_high_usd = if raw_inst_high > 0.0 {
+        round_nearest_50(raw_inst_high).max(install_permits_low_usd + 150)
+    } else {
+        0
+    };
+
+    let cost_low_usd = nudge_safe_usd(equipment_low_usd + install_permits_low_usd);
+    let cost_high_usd = nudge_safe_usd(equipment_high_usd + install_permits_high_usd).max(cost_low_usd + 200);
+    let cost_mid = (cost_low_usd as f64 + cost_high_usd as f64) * 0.5;
+
+    // Strict US Clean Energy Credit: ONLY qualified >= 3 kWh storage + its electrical installation
+    let hearth_hw_usd: f64 = items
+        .iter()
+        .filter(|it| it.sku_id == "hearth_ess")
+        .map(|it| (it.quantity as f64) * (it.unit_price_usd as f64))
+        .sum();
+    let eligible_clean_basis = if is_us && has_hearth_ess {
+        hearth_hw_usd + 0.5 * (hearth_install_low + hearth_install_high)
+    } else {
+        0.0
+    };
+    let estimated_tax_credit_usd = if eligible_clean_basis > 0.0 {
+        round_nearest_50(eligible_clean_basis * 0.30)
+    } else {
+        0
+    };
+    let after_credit_low_usd = nudge_safe_usd(cost_low_usd.saturating_sub(estimated_tax_credit_usd));
+    let after_credit_high_usd = nudge_safe_usd(cost_high_usd.saturating_sub(estimated_tax_credit_usd)).max(after_credit_low_usd + 150);
+
+    // Recurring Service Contract vs Backhaul vs Preventive Maintenance vs Property Insurance
+    let service_plan_monthly_usd: u32 = match service_tier {
+        "commercial_sla" => round_nearest_5(195.0 + (hub_count as f64) * 14.0),
+        "care_plus" => round_nearest_5(29.0 + (hub_count as f64) * 6.0),
+        _ => 0,
+    };
+    let upstream_carrier_est_monthly_usd: u32 = if is_commercial { 195 } else { 75 };
+    let annual_maintenance_low_usd = round_nearest_50((eq_mid * 0.045).max(150.0));
+    let annual_maintenance_high_usd = round_nearest_50((eq_mid * 0.070).max(280.0)).max(annual_maintenance_low_usd + 100);
+    let annual_insurance_low_usd = round_nearest_50((eq_mid * 0.015).max(100.0));
+    let annual_insurance_high_usd = round_nearest_50((eq_mid * 0.025).max(180.0)).max(annual_insurance_low_usd + 50);
+    let coi_required = licensed_pro_required || is_commercial;
+    let annual_opex_low_usd = nudge_safe_usd(service_plan_monthly_usd * 12 + annual_maintenance_low_usd + annual_insurance_low_usd);
+    let annual_opex_high_usd = nudge_safe_usd(service_plan_monthly_usd * 12 + annual_maintenance_high_usd + annual_insurance_high_usd).max(annual_opex_low_usd + 150);
 
     let base_saved: f64 = items
         .iter()
         .map(|it| (it.quantity as f64) * (it.est_annual_saved_usd as f64))
         .sum();
-    let rate_mult = (avg_cents_kwh / 16.0).clamp(0.80, 1.85);
+    let rate_mult = (avg_cents_kwh / 16.0).clamp(0.85, 1.55);
     let annual_savings_low_usd = round_nearest_50(base_saved * rate_mult * 0.85);
     let annual_savings_high_usd = round_nearest_50(base_saved * rate_mult * 1.15).max(annual_savings_low_usd + 150);
 
@@ -1218,6 +1305,8 @@ pub fn compute_quote_estimate_blocking(req: &QuoteEstimateReq) -> Value {
             "area_acres": (area_acres * 100.0).round() / 100.0,
             "preset": preset,
             "terrain": terrain,
+            "install_mode": install_mode,
+            "service_tier": service_tier,
         },
         "geometry": {
             "radius_m": (radius_m * 10.0).round() / 10.0,
@@ -1235,14 +1324,61 @@ pub fn compute_quote_estimate_blocking(req: &QuoteEstimateReq) -> Value {
             "cost_low_usd": cost_low_usd,
             "cost_mid_usd": nudge_safe_usd(cost_mid.round() as u32),
             "cost_high_usd": cost_high_usd,
+            "equipment_low_usd": equipment_low_usd,
+            "equipment_high_usd": equipment_high_usd,
+            "install_permits_low_usd": install_permits_low_usd,
+            "install_permits_high_usd": install_permits_high_usd,
+            "estimated_tax_credit_usd": estimated_tax_credit_usd,
+            "tax_credit_eligible_items_only": eligible_clean_basis > 0.0,
             "after_credit_low_usd": after_credit_low_usd,
             "after_credit_high_usd": after_credit_high_usd,
             "annual_savings_low_usd": annual_savings_low_usd,
             "annual_savings_high_usd": annual_savings_high_usd,
-            "monthly_fee_usd": 0,
+            "local_software_fee_usd": 0,
+            "monthly_fee_usd": service_plan_monthly_usd,
             "recommended_kit_id": recommended_kit_id,
             "cart_query": cart_query,
             "package_items": items,
+        },
+        "deployment_tco": {
+            "install_mode": install_mode,
+            "service_tier": service_tier,
+            "licensed_pro_required": licensed_pro_required,
+            "coi_required": coi_required,
+            "equipment_low_usd": equipment_low_usd,
+            "equipment_high_usd": equipment_high_usd,
+            "install_permits_low_usd": install_permits_low_usd,
+            "install_permits_high_usd": install_permits_high_usd,
+            "service_plan_monthly_usd": service_plan_monthly_usd,
+            "upstream_carrier_est_monthly_usd": upstream_carrier_est_monthly_usd,
+            "annual_maintenance_low_usd": annual_maintenance_low_usd,
+            "annual_maintenance_high_usd": annual_maintenance_high_usd,
+            "annual_insurance_low_usd": annual_insurance_low_usd,
+            "annual_insurance_high_usd": annual_insurance_high_usd,
+            "annual_opex_low_usd": annual_opex_low_usd,
+            "annual_opex_high_usd": annual_opex_high_usd,
+            "tax_credit_eligible_items_only": eligible_clean_basis > 0.0,
+            "estimated_tax_credit_usd": estimated_tax_credit_usd,
+            "install_summary": if has_hearth_ess {
+                "Includes licensed electrician AC panel/transfer switch, AHJ electrical permit, and utility interconnection review."
+            } else if bulb_qty > 0 || is_commercial {
+                "Includes certified installer, elevated pole/lift access, grounding/surge arrestors, and pole-attachment review."
+            } else if install_mode == "low_voltage_self" {
+                "Private low-voltage eave/post mounts owner-installed; electrical permits still apply if adding AC panel gear later."
+            } else {
+                "Includes certified low-voltage field mounting, weatherproofing, RF alignment, and commissioning."
+            },
+            "service_summary": match service_tier {
+                "commercial_sla" => "24/7 health monitoring, advance hardware replacement SLA, and firmware/security patch management; outside PSTN & 911 calls require active carrier backhaul.",
+                "care_plus" => "Proactive battery/solar telemetry monitoring, warranty replacement prioritization, and remote firmware care; outside PSTN & 911 require carrier backhaul.",
+                _ => "Self-managed local software with USD 0 ThermoEdge fee; optional Care/SLA support or upstream carrier backhaul priced separately.",
+            },
+            "maintenance_summary": "Annual solar lens cleaning, weather-seal & fastener torque check, surge arrestor inspection, and 5-10 yr battery/spare replacement reserve.",
+            "insurance_summary": if coi_required {
+                "Installers carry USD 1M-2M General Liability & Workers' Comp COI; owners add outdoor hardware to property/casualty or inland-marine equipment coverage."
+            } else {
+                "Owners should schedule outdoor hardware & battery gear under homeowners property coverage (meets UL 9540 / local fire setback rules)."
+            },
         },
         "local_nuances": nuances,
     })
@@ -1686,6 +1822,8 @@ mod tests {
             area_acres: Some(100.0),
             preset: Some("resort_club".into()),
             terrain: Some("mixed".into()),
+            install_mode: None,
+            service_tier: None,
         };
         let res = compute_quote_estimate_blocking(&req);
         assert_eq!(res["ok"].as_bool(), Some(true));
@@ -1695,9 +1833,22 @@ mod tests {
         let low = res["quote"]["cost_low_usd"].as_u64().unwrap();
         let high = res["quote"]["cost_high_usd"].as_u64().unwrap();
         assert!(low > 0 && low < high);
-        assert_eq!(res["quote"]["monthly_fee_usd"].as_u64(), Some(0));
+        assert!(res["deployment_tco"]["install_permits_low_usd"].as_u64().unwrap() > 0);
+        assert!(res["deployment_tco"]["service_plan_monthly_usd"].as_u64().unwrap() > 0);
+        assert!(res["deployment_tco"]["annual_maintenance_low_usd"].as_u64().unwrap() > 0);
+        assert!(res["deployment_tco"]["annual_insurance_low_usd"].as_u64().unwrap() > 0);
+        assert_eq!(res["quote"]["tax_credit_eligible_items_only"].as_bool(), Some(false));
         let dumped = res.to_string();
         assert!(!dumped.contains('$'));
+
+        let home_req = QuoteEstimateReq {
+            query: Some("37046".into()),
+            preset: Some("home_yard".into()),
+            ..Default::default()
+        };
+        let home_res = compute_quote_estimate_blocking(&home_req);
+        assert_eq!(home_res["quote"]["tax_credit_eligible_items_only"].as_bool(), Some(true));
+        assert!(home_res["deployment_tco"]["licensed_pro_required"].as_bool() == Some(true));
     }
 
     #[test]

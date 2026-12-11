@@ -42,6 +42,7 @@ members = [
     "crates/sim/tei-sim-field",
     "crates/sim/tei-sim-wasm",
     "crates/tei-import",
+    "crates/tei-reality",
     "bin/tei-serve",
 ]
 
@@ -79,6 +80,7 @@ tei-sim-adiabatic = { path = "crates/sim/tei-sim-adiabatic" }
 tei-sim-field = { path = "crates/sim/tei-sim-field" }
 tei-sim-wasm = { path = "crates/sim/tei-sim-wasm" }
 tei-import = { path = "crates/tei-import" }
+tei-reality = { path = "crates/tei-reality" }
 
 # External
 rayon = "1"

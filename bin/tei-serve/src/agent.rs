@@ -571,6 +571,15 @@ pub fn compute_stage0_gate(prompt: &str) -> Stage0GateReport {
         Some("invariance_quorum_qualify")
     } else if lower.contains("portal") || lower.contains("fleet") || lower.contains("ota") {
         Some("fleet_ota_portals")
+    } else if lower.contains("reality engine")
+        || lower.contains("financial edge")
+        || lower.contains("running sum")
+        || lower.contains("shapley")
+        || lower.contains("15c3-5")
+        || lower.contains("settlement-desk")
+        || lower.contains("bitemporal")
+    {
+        Some("reality_engine_financial_edge")
     } else {
         None
     };
@@ -1079,6 +1088,32 @@ fn synthesize_g0_response(prompt: &str, gate: &Stage0GateReport) -> G0Synthesis 
                 actions: vec![
                     AgentActionLink { label: "Open Fleet Console".into(), href: "/fleet/".into() },
                     AgentActionLink { label: "Sign In (Passkey / Email)".into(), href: "/login/".into() },
+                ],
+                canvas_artifact: None,
+                proposed_action: None,
+            }
+        }
+        Some("reality_engine_financial_edge") => {
+            let rep = tei_reality::run_replay("btc-dec-2026", 3);
+            let answer = format!(
+                "**Reality Engine & Financial Edge Stack (`btc-dec-2026` Day 3 Snapshot):**\n\n\
+                 - **Running Force Sum `S(t)`:** `{:+.3}` (correlated `sigma_S = {:.3}`, threshold distance `d(t) = {:.2} sigma`, 24h crossing `{:.1}%`)\n\
+                 - **Shapley Attribution (Efficiency residual `{:.1e}`):** Top factor `{}` (`{:.1}%` share), isolating trigger vs prior structural forces\n\
+                 - **Class A–E Hardware & Settlement:** Tier 1 (`<= 1 us` UTC, 30+ d no sun) + Class B `1.57 us` SEC Rule 15c3-5 hardware gate + signed `settlement-desk/1` (`research`/`paper` only) & `txscience-ticker` bridges.\n\n\
+                 Launch the interactive bitemporal scrubber in [Reality Lab](https://docs.thermoedge.ai/reality-lab/) or read the architecture in [Financial Edge](https://wiki.thermoedge.ai/financial-edge/).",
+                rep.running_sum.running_sum_s,
+                rep.running_sum.sigma_s,
+                rep.running_sum.threshold_distance_d,
+                rep.running_sum.crossing_prob_24h * 100.0,
+                rep.shapley.efficiency_residual,
+                rep.shapley.shares.first().map(|s| s.force_id.as_str()).unwrap_or("none"),
+                rep.shapley.shares.first().map(|s| s.share_of_event_pct).unwrap_or(0.0),
+            );
+            G0Synthesis {
+                answer,
+                actions: vec![
+                    AgentActionLink { label: "Open Reality Lab (WASM + Cloud)".into(), href: "https://docs.thermoedge.ai/reality-lab/".into() },
+                    AgentActionLink { label: "Read Financial Edge Wiki".into(), href: "https://wiki.thermoedge.ai/financial-edge/".into() },
                 ],
                 canvas_artifact: None,
                 proposed_action: None,

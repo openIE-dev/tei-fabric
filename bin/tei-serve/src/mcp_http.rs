@@ -9,7 +9,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use serde_json::{json, Value};
 
-use crate::{AppState, comms, ecosystem_parity, handset, home, orders, showcase};
+use crate::{AppState, comms, ecosystem_parity, handset, home, orders, reality, showcase};
 
 const MCP_TOOLS_CATALOG: &[(&str, &str)] = &[
     ("thermo_health", "Return live ThermoEdge cloud fabric catalog size and substrate count."),
@@ -24,6 +24,7 @@ const MCP_TOOLS_CATALOG: &[(&str, &str)] = &[
     ("thermo_reserve_pilot", "Create a direct starter-kit order reservation or custom property quote with an ML-DSA-65 signed receipt."),
     ("thermo_cite_institute", "Return BibTeX, APA, RIS, or CSL-JSON citation for an Institute for Physical AI report or CC0 RFC."),
     ("thermo_site_survey", "Size solar hubs, batteries, phones, and estimated savings from property acres, buildings, and tree canopy."),
+    ("thermo_reality_engine", "Run Reality Engine bitemporal replay, running force sum S(t), Bayes branches, Shapley attribution, Class B/C/D workloads, and TV/Settlement bridges."),
 ];
 
 pub fn mcp_discovery_doc() -> Value {
@@ -223,6 +224,18 @@ fn tool_definitions_json() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "name": "thermo_reality_engine",
+            "description": "Run bitemporal Reality Engine replay (M1-M7), STP ingest & GNSS spoof gate, Class B 15c3-5 hardware gate, Class C Monte Carlo book revaluation, Class D 60s treasury, or Transaction Science TV / Settlement Desk exports.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "description": "replay | catalog | ticker | settlement_bundle | class_b_gate | class_c_revalue | class_d_treasury" },
+                    "scenario": { "type": "string", "description": "btc-dec-2026 | cushing-crude-storage | port-freight-chokepoint | ercot-grid-heatwave | industrial-kiln-dip | corn-belt-moisture | gnss-spoof-quarantine" },
+                    "as_of": { "type": "integer", "description": "Day 1..7 or Unix UTC timestamp" }
+                }
+            }
+        }),
     ]
 }
 
@@ -315,6 +328,7 @@ pub async fn handle_mcp_rpc(state: &AppState, req: Value) -> Value {
                     .await
                     .map_err(|e| format!("quote worker join error: {e}"))
                 }
+                "thermo_reality_engine" => Ok(reality::handle_mcp_reality(&args)),
                 other => Err(format!("unknown MCP tool `{other}`")),
             };
 
